@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'local_leaflet_assets.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:webview_flutter/webview_flutter.dart';
@@ -75,6 +78,7 @@ class _MarketWebViewPageState extends State<MarketWebViewPage> {
           },
           onPageFinished: (_) {
             if (mounted) setState(() => _loading = false);
+            unawaited(LocalLeafletAssets.install(controller));
           },
           onWebResourceError: (error) {
             if (error.description.contains('ERR_UNKNOWN_URL_SCHEME')) {
