@@ -4,7 +4,7 @@ publish_to: "none"
 version: 1.0.0+1
 
 environment:
-  sdk: ">=3.3.0 <4.0.0"
+  sdk: ">=3.13.0 <4.0.0"
 
 dependencies:
   flutter:
@@ -13,7 +13,7 @@ dependencies:
   webview_flutter_android: ^4.14.1
   image_picker: ^1.2.4
   permission_handler: ^12.0.1
-  google_maps_flutter: ^2.19.0
+  maplibre: ^0.4.0
   geolocator: ^14.1.2
   geocoding: ^5.0.1
 
