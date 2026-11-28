@@ -15,7 +15,7 @@
 </head>
 <body>
   <div id="map" role="application" aria-label="خريطة OpenStreetMap"></div>
-  <div id="error" class="map-error" hidden>تعذر تحميل مكتبة الخريطة المحلية. افتح السوق من تطبيق السوق العربي.</div>
+  <div id="error" class="map-error" hidden>تعذر تحميل مكتبة الخريطة. ما زال بإمكانك اختيار المدينة وتأكيد الموقع.</div>
   <script>
     (function(){
       const params=new URLSearchParams(location.search);
@@ -25,6 +25,12 @@
       const error=document.getElementById("error");
       let started=false;
       let errorTimer=null;
+      let nativeApp=false;
+
+      try {
+        nativeApp = window.parent !== window &&
+          new URLSearchParams(window.parent.location.search).get("jandaliNativeApp") === "1";
+      } catch (_) {}
 
       if(!Number.isFinite(lat)||!Number.isFinite(lon)||Math.abs(lat)>90||Math.abs(lon)>180){
         error.hidden=false;
@@ -37,20 +43,14 @@
         started=true;
         if(errorTimer) clearTimeout(errorTimer);
         error.hidden=true;
-
         const map=window.L.map("map",{zoomControl:true,scrollWheelZoom:true}).setView([lat,lon],12);
-        // Leaflet itself is bundled in the APK. Only map tiles are requested online.
         window.L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{
           maxZoom:19,
           attribution:'© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>'
         }).addTo(map);
-
-        // A vector marker avoids Leaflet's optional external marker image files.
         window.L.circleMarker([lat,lon],{
           radius:7,color:"#ffffff",weight:3,fillColor:"#1677ff",fillOpacity:1
         }).addTo(map);
-
-        // Keep the selected 1–25 km radius visible even if map tiles are slow or offline.
         const area=window.L.circle([lat,lon],{
           radius:radius,color:"#1677ff",weight:3,fillColor:"#1677ff",fillOpacity:0.12
         }).addTo(map);
@@ -59,15 +59,50 @@
         window.addEventListener("resize",()=>map.invalidateSize());
       }
 
+      function loadBrowserLeaflet(){
+        if(window.L){startMap();return;}
+        const sources=[
+          "https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js",
+          "https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+        ];
+        const cssSources=[
+          "https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css",
+          "https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+        ];
+        const css=document.createElement("link");
+        css.rel="stylesheet";
+        css.href=cssSources[0];
+        css.onerror=()=>{css.onerror=null;css.href=cssSources[1];};
+        document.head.appendChild(css);
+        let index=0;
+        function attempt(){
+          if(window.L){startMap();return;}
+          if(index>=sources.length){error.hidden=false;return;}
+          const script=document.createElement("script");
+          script.src=sources[index++];
+          script.crossOrigin="anonymous";
+          script.onload=()=>window.L?startMap():attempt();
+          script.onerror=()=>{script.remove();attempt();};
+          document.head.appendChild(script);
+        }
+        attempt();
+      }
+
       if(window.L){
         startMap();
-      }else{
+      }else if(nativeApp){
+        // Android WebView receives the pinned Leaflet files from the APK.
+        // Never request the Leaflet CDN from the native app at runtime.
         window.addEventListener("jandali-leaflet-ready",startMap,{once:true});
         errorTimer=setTimeout(()=>{
           if(!started){
             error.hidden=false;
+            error.textContent="تعذر تشغيل مكتبة الخريطة المحلية داخل التطبيق.";
           }
         },12000);
+      }else{
+        // Keep the public GitHub Pages map working in ordinary browsers.
+        loadBrowserLeaflet();
       }
     })();
   </script>
