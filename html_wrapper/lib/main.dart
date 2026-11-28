@@ -209,7 +209,8 @@ class _MarketWebViewPageState extends State<MarketWebViewPage> {
             initialLatitude: latitude,
             initialLongitude: longitude,
             initialRadiusKm: ((message['radiusKm'] as num?)?.round() ?? 25)
-                .clamp(2, 500),
+                .clamp(2, 500)
+                .toInt(),
           ),
         ),
       );
