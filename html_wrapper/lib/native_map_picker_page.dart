@@ -225,6 +225,16 @@ class _NativeMapPickerPageState extends State<NativeMapPickerPage> {
         title: const Text('اختر موقع البحث'),
         backgroundColor: _green,
         foregroundColor: Colors.white,
+        actions: [
+          IconButton(
+            tooltip: 'الإشعارات القانونية وتراخيص الخرائط',
+            icon: const Icon(Icons.info_outline),
+            onPressed: () => showLicensePage(
+              context: context,
+              applicationName: 'السوق العربي',
+            ),
+          ),
+        ],
       ),
       body: Column(
         children: [
