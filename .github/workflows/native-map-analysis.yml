@@ -63,9 +63,3 @@ jobs:
       - name: Compile Android debug APK for CI verification
         working-directory: html_wrapper
         run: flutter build apk --debug
- "$MAIN_ACTIVITY"
-          rm -rf _android_scaffold
-
-      - name: Compile Android debug APK for CI verification
-        working-directory: html_wrapper
-        run: flutter build apk --debug
