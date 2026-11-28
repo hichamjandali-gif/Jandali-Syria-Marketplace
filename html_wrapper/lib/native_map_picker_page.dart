@@ -512,3 +512,58 @@ class _NativeMapPickerPageState extends State<NativeMapPickerPage> {
     );
   }
 }
+
+
+class NativeMapPreviewPage extends StatelessWidget {
+  const NativeMapPreviewPage({
+    super.key,
+    required this.latitude,
+    required this.longitude,
+  });
+
+  final double latitude;
+  final double longitude;
+
+  @override
+  Widget build(BuildContext context) {
+    final point = Geographic(lon: longitude, lat: latitude);
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('موقع الإعلان'),
+        backgroundColor: const Color(0xFF16834A),
+        foregroundColor: Colors.white,
+      ),
+      body: MapLibreMap(
+        options: MapOptions(
+          style: MapStyle.url(_openFreeMapStyle),
+          initCamera: CameraUpdate.position(
+            center: point,
+            zoom: 15,
+          ),
+          minZoom: 2,
+          maxZoom: 19,
+          movements: const MapMovements(
+            pitch: false,
+            rotate: false,
+          ),
+        ),
+        layers: [
+          MarkerLayer(
+            points: [Feature(geometry: Point(point))],
+            icon: .iconData(
+              Icons.location_on,
+              color: Colors.red,
+              size: 48,
+            ),
+            iconAnchor: const .literal(IconAnchor.bottom),
+          ),
+        ],
+        children: const [
+          SourceAttribution(),
+          MapCompass(),
+          MapScalebar(),
+        ],
+      ),
+    );
+  }
+}
