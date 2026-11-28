@@ -17,31 +17,59 @@
 <body>
   <div id="map" role="application" aria-label="خريطة OpenStreetMap"></div>
   <div id="error" class="map-error" hidden>تعذر تحميل مكتبة الخريطة. ما زال بإمكانك اختيار المدينة وتأكيد الموقع.</div>
-  <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js" crossorigin="" onerror="this.onerror=null;const fallback=document.createElement('script');fallback.src='https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';document.head.appendChild(fallback)"></script>
   <script>
-    (function(){
+    (async function(){
       const params=new URLSearchParams(location.search);
       const lat=Number(params.get("lat"));
       const lon=Number(params.get("lon"));
       const radius=Math.max(1,Math.min(50,Number(params.get("radius"))||5))*1000;
       const error=document.getElementById("error");
+
       if(!Number.isFinite(lat)||!Number.isFinite(lon)||Math.abs(lat)>90||Math.abs(lon)>180){
         error.hidden=false;
         error.textContent="اختر مدينة من مربع البحث لعرض الخريطة.";
         return;
       }
-      if(typeof L==="undefined"){
+
+      async function loadLeaflet(){
+        if(window.L) return true;
+        const sources=[
+          "https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js",
+          "https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+        ];
+        for(const src of sources){
+          try{
+            await new Promise((resolve,reject)=>{
+              const script=document.createElement("script");
+              script.src=src;
+              script.crossOrigin="anonymous";
+              script.onload=resolve;
+              script.onerror=()=>{
+                script.remove();
+                reject(new Error("Leaflet source failed: "+src));
+              };
+              document.head.appendChild(script);
+            });
+            if(window.L) return true;
+          }catch(_){}
+        }
+        return false;
+      }
+
+      const loaded=await loadLeaflet();
+      if(!loaded){
         error.hidden=false;
         return;
       }
-      const map=L.map("map",{zoomControl:true,scrollWheelZoom:true}).setView([lat,lon],12);
-      L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{
+
+      const map=window.L.map("map",{zoomControl:true,scrollWheelZoom:true}).setView([lat,lon],12);
+      window.L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{
         maxZoom:19,
         attribution:'© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>'
       }).addTo(map);
-      L.marker([lat,lon]).addTo(map);
-      L.circle([lat,lon],{radius:radius,color:"#16834a",weight:2,fillColor:"#4caf50",fillOpacity:.08}).addTo(map);
-      const bounds=L.circle([lat,lon],{radius:radius}).getBounds();
+      window.L.marker([lat,lon]).addTo(map);
+      window.L.circle([lat,lon],{radius:radius,color:"#16834a",weight:2,fillColor:"#4caf50",fillOpacity:.08}).addTo(map);
+      const bounds=window.L.circle([lat,lon],{radius:radius}).getBounds();
       map.fitBounds(bounds,{padding:[18,18],maxZoom:14});
       setTimeout(()=>map.invalidateSize(true),250);
       window.addEventListener("resize",()=>map.invalidateSize());
