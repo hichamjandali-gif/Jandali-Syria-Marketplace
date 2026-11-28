@@ -1,6 +1,9 @@
 name: Validate bundled Leaflet for Android WebView
 
 on:
+  push:
+    branches:
+      - fix-local-leaflet-assets-build22
   pull_request:
     branches:
       - main
