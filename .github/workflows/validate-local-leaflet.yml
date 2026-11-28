@@ -87,3 +87,40 @@ jobs:
           test -s "$APK"
           unzip -l "$APK" | grep -q "assets/flutter_assets/assets/vendor/leaflet.js"
           unzip -l "$APK" | grep -q "assets/flutter_assets/assets/vendor/leaflet.css"
+
+  render-blue-radius-without-map-tiles:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Download and verify pinned Leaflet assets
+        working-directory: html_wrapper
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p assets/vendor
+          curl --fail --location --silent --show-error --retry 3 \
+            https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js \
+            --output assets/vendor/leaflet.js
+          curl --fail --location --silent --show-error --retry 3 \
+            https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css \
+            --output assets/vendor/leaflet.css
+          js_hash="$(openssl dgst -sha256 -binary assets/vendor/leaflet.js | openssl base64 -A)"
+          css_hash="$(openssl dgst -sha256 -binary assets/vendor/leaflet.css | openssl base64 -A)"
+          test "$js_hash" = "20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
+          test "$css_hash" = "p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
+
+      - name: Install headless Chromium test runner
+        run: |
+          npm install --prefix /tmp/jandali-playwright --no-save playwright@1.55.0
+          /tmp/jandali-playwright/node_modules/.bin/playwright install --with-deps chromium
+
+      - name: Verify blue radius renders while map tile requests are blocked
+        run: |
+          NODE_PATH=/tmp/jandali-playwright/node_modules node tools/test-local-leaflet-render.cjs
