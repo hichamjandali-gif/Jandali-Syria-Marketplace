@@ -1,4 +1,4 @@
-name: Native Google Maps Flutter analysis
+name: Native MapLibre Flutter analysis
 
 on:
   pull_request:
@@ -43,3 +43,7 @@ jobs:
       - name: Analyze Dart code
         working-directory: html_wrapper
         run: flutter analyze --no-fatal-infos
+
+      - name: Compile Android debug APK for CI verification
+        working-directory: html_wrapper
+        run: flutter build apk --debug
