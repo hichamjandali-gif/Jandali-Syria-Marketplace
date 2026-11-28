@@ -53,6 +53,7 @@ class _NativeMapPickerPageState extends State<NativeMapPickerPage> {
   late int _radiusKm;
   GoogleMapController? _mapController;
   final TextEditingController _searchController = TextEditingController();
+  final Geocoding _geocoding = Geocoding();
   bool _busy = false;
   String _city = '';
   String _country = '';
@@ -91,7 +92,7 @@ class _NativeMapPickerPageState extends State<NativeMapPickerPage> {
   Future<void> _resolveAddress(LatLng point, {bool moveCamera = true}) async {
     if (moveCamera) await _moveCamera();
     try {
-      final places = await placemarkFromCoordinates(
+      final places = await _geocoding.placemarkFromCoordinates(
         point.latitude,
         point.longitude,
       );
@@ -170,7 +171,7 @@ class _NativeMapPickerPageState extends State<NativeMapPickerPage> {
       _status = 'جارٍ البحث عن $query…';
     });
     try {
-      final locations = await locationFromAddress(query);
+      final locations = await _geocoding.locationFromAddress(query);
       if (locations.isEmpty) throw Exception('لم يتم العثور على المكان');
       final location = locations.first;
       _center = LatLng(location.latitude, location.longitude);
