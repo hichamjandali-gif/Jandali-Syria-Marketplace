@@ -36,6 +36,11 @@ jobs:
           channel: stable
           cache: true
 
+      - name: Report Flutter and Dart versions
+        run: |
+          flutter --version
+          dart --version
+
       - name: Resolve dependencies
         working-directory: html_wrapper
         run: flutter pub get
