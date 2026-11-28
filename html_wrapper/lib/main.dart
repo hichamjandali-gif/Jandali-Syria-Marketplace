@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:permission_handler/permission_handler.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'package:webview_flutter_android/webview_flutter_android.dart';
 
@@ -97,22 +96,6 @@ class _MarketWebViewPageState extends State<MarketWebViewPage> {
         await android.setAllowFileAccess(true);
         await android.setAllowContentAccess(true);
         await android.setOnShowFileSelector(_selectFiles);
-        await android.setGeolocationEnabled(true);
-        await android.setGeolocationPermissionsPromptCallbacks(
-          onShowPrompt: (request) async {
-            if (request.origin != 'https://hichamjandali-gif.github.io') {
-              return const GeolocationPermissionsResponse(
-                allow: false,
-                retain: false,
-              );
-            }
-            final permission = await Permission.locationWhenInUse.request();
-            return GeolocationPermissionsResponse(
-              allow: permission.isGranted,
-              retain: permission.isGranted,
-            );
-          },
-        );
       }
 
       await controller.loadRequest(Uri.parse(marketUrl));
@@ -156,13 +139,19 @@ class _MarketWebViewPageState extends State<MarketWebViewPage> {
       }
 
       if (params.mode == FileSelectorMode.openMultiple) {
-        final photos = await _picker.pickMultiImage(imageQuality: 80, maxWidth: 1200, maxHeight: 1200);
+        final photos = await _picker.pickMultiImage(
+          imageQuality: 80,
+          maxWidth: 1200,
+          maxHeight: 1200,
+        );
         return photos.map(_fileUri).toList(growable: false);
       }
 
       final photo = await _picker.pickImage(
         source: ImageSource.gallery,
-        imageQuality: 100,
+        imageQuality: 80,
+        maxWidth: 1200,
+        maxHeight: 1200,
       );
       return photo == null ? <String>[] : <String>[_fileUri(photo)];
     } catch (_) {
