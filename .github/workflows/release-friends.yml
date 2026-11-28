@@ -28,25 +28,6 @@ jobs:
           channel: stable
           cache: true
 
-      - name: Bundle pinned Leaflet assets for local WebView use
-        working-directory: html_wrapper
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p assets/vendor
-          curl --fail --location --silent --show-error --retry 3 \
-            https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js \
-            --output assets/vendor/leaflet.js
-          curl --fail --location --silent --show-error --retry 3 \
-            https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css \
-            --output assets/vendor/leaflet.css
-          js_hash="$(openssl dgst -sha256 -binary assets/vendor/leaflet.js | openssl base64 -A)"
-          css_hash="$(openssl dgst -sha256 -binary assets/vendor/leaflet.css | openssl base64 -A)"
-          test "$js_hash" = "20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
-          test "$css_hash" = "p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
-          test -s assets/vendor/leaflet.js
-          test -s assets/vendor/leaflet.css
-
       # The HTML wrapper loads the already-hosted HTML marketplace.
       # Backend configuration stays in that hosted page; this build only
       # packages the wrapper and does not require a backend build secret.
@@ -70,6 +51,7 @@ jobs:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          MAPS_API_KEY: ${{ secrets.MAPS_API_KEY }}
         run: |
           flutter create --platforms=android --org com.jandali --project-name arabmarket _android_scaffold
           cp -R _android_scaffold/android ./android
@@ -105,6 +87,16 @@ jobs:
           text = re.sub(r'applicationId = "[^"]+"', 'applicationId = "com.jandali.arabmarket"', text, count=1)
           if 'applicationId = "com.jandali.arabmarket"' not in text:
               raise SystemExit("Could not set official applicationId")
+          # Google Maps Flutter needs Android API 24 or newer.
+          text = re.sub(r'minSdk\s*=\s*flutter\.minSdkVersion', 'minSdk = 24', text, count=1)
+          text = re.sub(
+              r'(defaultConfig\s*\{)',
+              r'\1\n        manifestPlaceholders["MAPS_API_KEY"] = System.getenv("MAPS_API_KEY") ?: "DEFAULT_API_KEY"',
+              text,
+              count=1,
+          )
+          if not os.environ.get("MAPS_API_KEY"):
+              print("::warning::MAPS_API_KEY is not configured; map tiles will not load until the GitHub secret is added.")
           # Wire the permanent keystore into the generated Android release signing config.
           signing = '''
               signingConfigs {
@@ -148,6 +140,11 @@ jobs:
               raise SystemExit("AndroidManifest.xml has no application element")
           app.set(ANDROID + "label", "السوق العربي")
           app.set(ANDROID + "icon", "@drawable/market_launcher")
+          if not any(item.get(ANDROID + "name") == "com.google.android.geo.API_KEY" for item in app.findall("meta-data")):
+              ET.SubElement(app, "meta-data", {
+                  ANDROID + "name": "com.google.android.geo.API_KEY",
+                  ANDROID + "value": "${MAPS_API_KEY}"
+              })
           activity = None
           for candidate in app.findall("activity"):
               names = [x.get(ANDROID + "name") for x in candidate.findall("intent-filter/action")]
@@ -194,6 +191,7 @@ jobs:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          MAPS_API_KEY: ${{ secrets.MAPS_API_KEY }}
         run: |
           if [ "${{ inputs.format }}" = "aab" ]; then
             flutter build appbundle --release \
