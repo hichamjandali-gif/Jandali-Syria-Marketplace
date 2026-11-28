@@ -47,11 +47,12 @@ jobs:
           test -s assets/vendor/leaflet.js
           test -s assets/vendor/leaflet.css
 
-      - name: Check map has no runtime Leaflet CDN dependency
+      - name: Check native mode is local and browser mode retains fallback
         run: |
-          ! grep -E "cdn.jsdelivr.net/npm/leaflet|unpkg.com/leaflet" map.html
-          grep -q "jandali-leaflet-ready" map.html
-          grep -q "assets/vendor/leaflet.js" html_wrapper/lib/local_leaflet_assets.dart
+          grep -q 'jandaliNativeApp' map.html
+          grep -q 'jandali-leaflet-ready' map.html
+          grep -q 'cdn.jsdelivr.net/npm/leaflet' map.html
+          grep -q 'assets/vendor/leaflet.js' html_wrapper/lib/local_leaflet_assets.dart
 
       - name: Check map JavaScript syntax
         run: |
