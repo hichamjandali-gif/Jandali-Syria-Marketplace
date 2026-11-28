@@ -63,6 +63,9 @@ class _MarketWebViewPageState extends State<MarketWebViewPage> {
           unawaited(_openNativeMap(message.message, controller));
         },
       );
+      // WebView NavigationDelegate handles HTTPS page/link loading only.
+      // It is unrelated to map routing or turn-by-turn navigation; keep it
+      // to preserve the embedded marketplace's URL and scheme restrictions.
       await controller.setNavigationDelegate(
         NavigationDelegate(
           onNavigationRequest: (request) {
