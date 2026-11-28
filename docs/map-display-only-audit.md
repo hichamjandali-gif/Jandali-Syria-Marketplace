@@ -1,42 +1,52 @@
-# Map display-only audit — experimental branch
+# MapLibre display-only implementation — experimental branch
 
 Branch: `feature/google-maps-native-kassel`
 
-## Scope
+## Decision
 
-The marketplace needs only:
-1. Search-area selection: center pin, radius circle, radius slider, camera fit, GPS location and confirmation.
-2. Listing location preview: one pin at the listing coordinates.
+The selected implementation for the experimental Android wrapper is:
 
-There is no requirement for road routing, turn-by-turn navigation, route lines, maneuvers, voice instructions, traffic routing or driver guidance.
+- Renderer: MapLibre Flutter `maplibre: ^0.4.0` (MapLibre Native on Android).
+- Basemap/style provider: OpenFreeMap Liberty style at `https://tiles.openfreemap.org/styles/liberty`.
+- Data: OpenStreetMap-derived OpenMapTiles vector data.
+- GPS: existing `geolocator` dependency.
+- Address lookup/search: existing `geocoding` dependency, which is separate from the map renderer.
 
-## Audit of the current experimental implementation
+MapLibre itself has no usage fee and needs no API key. OpenFreeMap says commercial use is allowed and its public instance is free without a published request cap; it does not offer an SLA and may change or discontinue the public service. A self-hosted or alternative tile provider remains a future continuity option.
 
-- `native_map_picker_page.dart` contains a map widget, one draggable location marker, one radius circle, a radius slider, camera updates, GPS permission/location and reverse geocoding.
-- It contains no route calculation, route polyline, maneuver, turn-by-turn or voice-guidance implementation.
-- `main.dart` contains Flutter WebView's `NavigationDelegate`. This is not map navigation: it controls which web URLs the embedded marketplace page may open and blocks non-HTTPS schemes. It is intentionally retained because deleting it would remove WebView URL/security handling, not remove driving directions.
-- `map.html` does not load a navigation or routing SDK.
-- Current renderer on this experimental branch is Google Maps SDK for display only. Google Maps Platform's official prohibited-territories list includes Syria; do not use this branch's Google map renderer for the Syria launch. No API key or billing account has been created by this work.
-- This branch is not merged and is not a release candidate.
+## Implemented in this branch
 
-## Provider comparison conclusions (display-only)
+1. Replaced the `google_maps_flutter` dependency with MapLibre 0.4.
+2. Replaced the native location picker renderer with MapLibre + OpenFreeMap.
+3. Draws a red location marker and a geographic blue radius polygon (not a fixed screen-pixel circle).
+4. Radius slider remains 2–500 km; changing it updates the circle and camera zoom around the selected center.
+5. Map taps, GPS and place search update the selected center.
+6. Added a listing-location preview screen that shows a single red pin only.
+7. Connected the Android WebView bridge to the existing search-area OpenStreetMap embed and the listing detail address action.
+8. Removed the Google Maps API key requirement and Google map manifest metadata from the experimental friend-build workflow.
+9. Added an Android debug APK compile step to the branch analysis workflow. This is a CI compile check only, not a distributable release.
 
-| Option | Renderer / data | Display features | Cost / restrictions |
-|---|---|---|---|
-| MapLibre Flutter + OpenStreetMap data | Native MapLibre renderer; OSM-derived vector tiles such as OpenFreeMap | Marker, circle, camera, GPS location and gestures | MapLibre has no usage fee or key of its own. OpenFreeMap states commercial use is allowed and its public instance is free with no request cap, but offers no SLA and can change/discontinue service. OSM attribution and data licence obligations apply. |
-| flutter_map + OSM raster tiles | Flutter renderer; tiles supplied by a separate provider | Marker, CircleLayer, camera and gestures | The flutter_map package is free. The public OSMF tile server is not a production tile-hosting entitlement: usage policy requires attribution, caching and identification, forbids bulk downloading, and offers no SLA; use an appropriate commercial tile provider or host tiles for production. |
-| TomTom Map Display API | TomTom raster/vector map tiles; a renderer such as MapLibre or flutter_map is still required | Display only; app draws marker/circle and controls camera | TomTom pricing page lists 200,000 free monthly vector-tile requests and 200,000 free monthly Orbis raster-tile requests. Syria is marked simplified coverage (★), while Germany and several Arab markets are detailed (✔). The coverage table is not a guarantee of street-level completeness or legal authorization; review current terms before production. |
+## Display-only scope
 
-## Important geographic-data limitation
+There is no route calculation, road polyline, turn-by-turn navigation, maneuver list, voice guidance, traffic routing or driver guidance. The listing preview is a pin-only map. The search-area screen has a center pin and radius circle.
 
-A renderer does not create map data. OSM-based maps can display all requested Syrian cities, but detail depends on the underlying community mapping. HOT's 2025–2026 Syria remapping work reports material gaps in buildings, roads and populated places. The app must field-check Damascus, Aleppo, Homs, Hama, Latakia, Tartus, Daraa, As-Suwayda, Deir ez-Zor, Al-Hasakah, Raqqa and Idlib before claiming Kleinanzeigen-level detail.
+The `NavigationDelegate` in `main.dart` remains because it handles HTTPS navigation inside the WebView and blocks non-HTTPS URL schemes. It is not map routing.
 
-## GPS and address are separate from map rendering
+## Known limitations — not yet verified
 
-- GPS provides latitude/longitude.
-- City, postcode and country require a separate reverse-geocoding source; a tile renderer does not provide these fields.
-- The selected radius is a marketplace search parameter. The blue circle is a visual representation of that radius; camera bounds are computed from the circle. Neither operation needs routing.
+- The source changes have been committed, but Flutter dependency resolution, Dart analysis, Android compilation and real-device operation must be verified by the GitHub Actions run and a physical phone test. Do not treat this branch as release-ready until those checks pass.
+- The existing geocoding package is retained. Its coverage and service limits in Syria have not been independently validated here.
+- OpenFreeMap/OSM street-level detail varies by city and neighbourhood. Do not claim complete Syrian street or building coverage before field testing.
+- Search radius filtering in the current HTML marketplace is client-side and must be audited separately for completeness and scale. The map circle alone does not guarantee that all matching ads are returned.
+- Listing preview requires valid `lat` and `lng` coordinates on the listing. Listings without coordinates show a message instead of inventing a location.
+- OpenFreeMap's public instance has no SLA. Plan a provider switch or self-hosting before depending on it for a high-availability commercial service.
 
-## Decision status
+## Required verification
 
-No provider has been selected for production in this audit. No map SDK has been swapped in this commit. No API key, billing account, database migration, listing/account/photo change, release or merge has been performed.
+- GitHub Actions: `flutter pub get`, `flutter analyze --no-fatal-infos`, and `flutter build apk --debug`.
+- Physical Android phone: map style loads, pan/zoom works, radius 2/45/130/500 km remains centered and fits the view, GPS permission flow works, place search works where supported, confirmation returns coordinates and radius, listing preview shows only its pin.
+- Regression checks: photo picker (single/multiple), upload, authentication and app back navigation must remain unaffected.
+
+## Protected scope
+
+This work is limited to `feature/google-maps-native-kassel`. It does not merge to `main`, create a release, change Supabase data/schema, alter account records, or intentionally change photo selection/upload code. No Google Maps API key or billing setup is used by this implementation.
