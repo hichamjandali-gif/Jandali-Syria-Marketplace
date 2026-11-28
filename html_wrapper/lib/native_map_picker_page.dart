@@ -214,7 +214,7 @@ class _NativeMapPickerPageState extends State<NativeMapPickerPage> {
       position: _center,
       draggable: true,
       onDragEnd: (point) {
-        _center = point;
+        setState(() => _center = point);
         _resolveAddress(point);
       },
     );
