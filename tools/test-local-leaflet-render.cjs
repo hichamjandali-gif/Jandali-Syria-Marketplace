@@ -40,7 +40,7 @@ const harnessHtml = `<!doctype html>
       doc.head.appendChild(script);
       if (!frame.contentWindow.L) throw new Error('Leaflet did not initialize');
       doc.documentElement.dataset.jandaliLeafletInjected = '1';
-      frame.contentWindow.dispatchEvent(new Event('jandali-leaflet-ready'));
+      frame.contentWindow.dispatchEvent(new frame.contentWindow.Event('jandali-leaflet-ready'));
     } catch (error) {
       document.body.dataset.injectError = String(error);
     }
