@@ -1,0 +1,75 @@
+name: Validate bundled Leaflet for Android WebView
+
+on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "map.html"
+      - "html_wrapper/**"
+      - ".github/workflows/validate-local-leaflet.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  validate-local-leaflet:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Download and verify pinned Leaflet 1.9.4 assets
+        working-directory: html_wrapper
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p assets/vendor
+          curl --fail --location --silent --show-error --retry 3 \
+            https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js \
+            --output assets/vendor/leaflet.js
+          curl --fail --location --silent --show-error --retry 3 \
+            https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css \
+            --output assets/vendor/leaflet.css
+          js_hash="$(openssl dgst -sha256 -binary assets/vendor/leaflet.js | openssl base64 -A)"
+          css_hash="$(openssl dgst -sha256 -binary assets/vendor/leaflet.css | openssl base64 -A)"
+          test "$js_hash" = "20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
+          test "$css_hash" = "p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
+          test -s assets/vendor/leaflet.js
+          test -s assets/vendor/leaflet.css
+
+      - name: Check map has no runtime Leaflet CDN dependency
+        run: |
+          ! grep -E "cdn.jsdelivr.net/npm/leaflet|unpkg.com/leaflet" map.html
+          grep -q "jandali-leaflet-ready" map.html
+          grep -q "assets/vendor/leaflet.js" html_wrapper/lib/local_leaflet_assets.dart
+
+      - name: Check map JavaScript syntax
+        run: |
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+          html = Path("map.html").read_text()
+          scripts = re.findall(r"<script>([\\s\\S]*?)</script>", html)
+          if len(scripts) != 1:
+              raise SystemExit(f"Expected one inline map script, found {len(scripts)}")
+          Path("/tmp/map-inline.js").write_text(scripts[0])
+          PY
+          node --check /tmp/map-inline.js
+
+      - name: Analyze and build Android debug APK for packaging verification
+        working-directory: html_wrapper
+        run: |
+          flutter pub get
+          flutter analyze --no-fatal-infos
+          flutter build apk --debug
+          APK="build/app/outputs/flutter-apk/app-debug.apk"
+          test -s "$APK"
+          unzip -l "$APK" | grep -q "assets/flutter_assets/assets/vendor/leaflet.js"
+          unzip -l "$APK" | grep -q "assets/flutter_assets/assets/vendor/leaflet.css"
