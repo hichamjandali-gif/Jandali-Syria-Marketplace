@@ -57,7 +57,13 @@ jobs:
           cp _android_scaffold/.metadata .metadata
           MAIN_ACTIVITY=$(find android/app/src/main -name MainActivity.kt -print -quit)
           test -n "$MAIN_ACTIVITY"
-          grep -q '^package com.jandali.arabmarket "$MAIN_ACTIVITY"
+          grep -q '^package com.jandali.arabmarket
+          rm -rf _android_scaffold
+
+      - name: Compile Android debug APK for CI verification
+        working-directory: html_wrapper
+        run: flutter build apk --debug
+ "$MAIN_ACTIVITY"
           rm -rf _android_scaffold
 
       - name: Compile Android debug APK for CI verification
