@@ -72,7 +72,7 @@ async function main() {
     const page = await browser.newPage();
     // Simulate weak/offline tile access. Leaflet and the blue vector radius must still render.
     await page.route('https://tile.openstreetmap.org/**', (route) => route.abort());
-    await page.goto(`http://127.0.0.1:${address.port}/`, { waitUntil: 'domcontentloaded' });
+    await page.goto(`http://127.0.0.1:${address.port}/?jandaliNativeApp=1`, { waitUntil: 'domcontentloaded' });
 
     await page.waitForFunction(() => {
       const frame = document.getElementById('mapFrame');
@@ -99,8 +99,35 @@ async function main() {
     if (!result.leafletLoaded || !result.blueRadiusVisible || !result.blueCenterVisible) {
       throw new Error('Map render assertion failed: ' + JSON.stringify(result));
     }
-    process.stdout.write('PASS: bundled Leaflet rendered the blue radius and center marker while map tiles were blocked. ' +
+    process.stdout.write('PASS: native mode rendered bundled Leaflet and the blue radius while map tiles were blocked. ' +
       JSON.stringify(result) + '\\n');
+
+    // Ordinary GitHub Pages/browser mode must still load Leaflet through its CDN fallback.
+    const browserPage = await browser.newPage();
+    await browserPage.route('https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js', route =>
+      route.fulfill({ status: 200, contentType: 'application/javascript', body: leafletJs }));
+    await browserPage.route('https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css', route =>
+      route.fulfill({ status: 200, contentType: 'text/css', body: leafletCss }));
+    await browserPage.route('https://tile.openstreetmap.org/**', route => route.abort());
+    await browserPage.goto(`http://127.0.0.1:${address.port}/`, { waitUntil: 'domcontentloaded' });
+    await browserPage.waitForFunction(() => {
+      const frame = document.getElementById('mapFrame');
+      return !!(frame && frame.contentWindow.L &&
+        frame.contentDocument.querySelector('#map .leaflet-overlay-pane path[stroke="#1677ff"]'));
+    }, null, { timeout: 20000 });
+    const browserResult = await browserPage.evaluate(() => {
+      const frame = document.getElementById('mapFrame');
+      return {
+        leafletLoaded: !!frame.contentWindow.L,
+        blueRadiusVisible: Array.from(frame.contentDocument.querySelectorAll('#map .leaflet-overlay-pane path'))
+          .some(node => node.getAttribute('stroke') === '#1677ff')
+      };
+    });
+    if (!browserResult.leafletLoaded || !browserResult.blueRadiusVisible) {
+      throw new Error('Browser fallback render assertion failed: ' + JSON.stringify(browserResult));
+    }
+    process.stdout.write('PASS: browser mode retained its CDN fallback. ' + JSON.stringify(browserResult) + '\\n');
+    await browserPage.close();
   } finally {
     await browser.close();
     await new Promise((resolve) => server.close(resolve));
