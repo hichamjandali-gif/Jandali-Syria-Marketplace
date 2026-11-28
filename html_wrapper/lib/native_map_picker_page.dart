@@ -64,7 +64,7 @@ class _NativeMapPickerPageState extends State<NativeMapPickerPage> {
   void initState() {
     super.initState();
     _center = LatLng(widget.initialLatitude, widget.initialLongitude);
-    _radiusKm = widget.initialRadiusKm.clamp(2, 500);
+    _radiusKm = widget.initialRadiusKm.clamp(2, 500).toInt();
     _resolveAddress(_center, moveCamera: false);
   }
 
@@ -77,7 +77,7 @@ class _NativeMapPickerPageState extends State<NativeMapPickerPage> {
 
   double get _zoom {
     final value = 14.2 - (math.log(_radiusKm / 2) / math.ln2);
-    return value.clamp(3.0, 16.0);
+    return value.clamp(3.0, 16.0).toDouble();
   }
 
   Future<void> _moveCamera() async {
@@ -101,12 +101,14 @@ class _NativeMapPickerPageState extends State<NativeMapPickerPage> {
         return;
       }
       final place = places.first;
-      final city = [
+      final city = <String?>[
         place.locality,
         place.subAdministrativeArea,
         place.administrativeArea,
-      ].firstWhere((value) => value != null && value.trim().isNotEmpty,
-          orElse: () => '');
+      ].whereType<String>().firstWhere(
+        (value) => value.trim().isNotEmpty,
+        orElse: () => '',
+      );
       setState(() {
         _city = city.trim();
         _country = (place.country ?? '').trim();
