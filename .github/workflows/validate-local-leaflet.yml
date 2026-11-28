@@ -63,6 +63,17 @@ jobs:
           PY
           node --check /tmp/map-inline.js
 
+      - name: Generate Android project scaffold
+        working-directory: html_wrapper
+        run: |
+          flutter create --platforms=android --org com.jandali --project-name arabmarket _android_scaffold
+          cp -R _android_scaffold/android ./android
+          cp _android_scaffold/.metadata .metadata
+          MAIN_ACTIVITY=$(find android/app/src/main -name MainActivity.kt -print -quit)
+          test -n "$MAIN_ACTIVITY"
+          grep -q '^package com.jandali.arabmarket "$MAIN_ACTIVITY"
+          rm -rf _android_scaffold
+
       - name: Analyze and build Android debug APK for packaging verification
         working-directory: html_wrapper
         run: |
