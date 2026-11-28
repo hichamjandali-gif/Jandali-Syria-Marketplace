@@ -1,95 +1,23 @@
-name: Validate bundled Leaflet for Android WebView
+name: Validate Build16 CDN map on test branch
 
 on:
   push:
     branches:
-      - fix-local-leaflet-assets-build22
+      - restore-build16-map-cdn-test
   pull_request:
     branches:
       - main
     paths:
       - "map.html"
-      - "html_wrapper/**"
+      - "html_wrapper/lib/main.dart"
+      - "tools/test-local-leaflet-render.cjs"
       - ".github/workflows/validate-local-leaflet.yml"
 
 permissions:
   contents: read
 
 jobs:
-  validate-local-leaflet:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Set up Flutter
-        uses: subosito/flutter-action@v2
-        with:
-          channel: stable
-          cache: true
-
-      - name: Download and verify pinned Leaflet 1.9.4 assets
-        working-directory: html_wrapper
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p assets/vendor
-          curl --fail --location --silent --show-error --retry 3 \
-            https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js \
-            --output assets/vendor/leaflet.js
-          curl --fail --location --silent --show-error --retry 3 \
-            https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css \
-            --output assets/vendor/leaflet.css
-          js_hash="$(openssl dgst -sha256 -binary assets/vendor/leaflet.js | openssl base64 -A)"
-          css_hash="$(openssl dgst -sha256 -binary assets/vendor/leaflet.css | openssl base64 -A)"
-          test "$js_hash" = "20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
-          test "$css_hash" = "p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
-          test -s assets/vendor/leaflet.js
-          test -s assets/vendor/leaflet.css
-
-      - name: Check native mode is local and browser mode retains fallback
-        run: |
-          grep -q 'jandaliNativeApp' map.html
-          grep -q 'jandali-leaflet-ready' map.html
-          grep -q 'cdn.jsdelivr.net/npm/leaflet' map.html
-          grep -q 'assets/vendor/leaflet.js' html_wrapper/lib/local_leaflet_assets.dart
-
-      - name: Check map JavaScript syntax
-        run: |
-          python3 - <<'PY'
-          import re
-          from pathlib import Path
-          html = Path("map.html").read_text()
-          scripts = re.findall(r"<script>([\s\S]*?)</script>", html)
-          if len(scripts) != 1:
-              raise SystemExit(f"Expected one inline map script, found {len(scripts)}")
-          Path("/tmp/map-inline.js").write_text(scripts[0])
-          PY
-          node --check /tmp/map-inline.js
-
-      - name: Generate Android project scaffold
-        working-directory: html_wrapper
-        run: |
-          flutter create --platforms=android --org com.jandali --project-name arabmarket _android_scaffold
-          cp -R _android_scaffold/android ./android
-          cp _android_scaffold/.metadata .metadata
-          MAIN_ACTIVITY=$(find android/app/src/main -name MainActivity.kt -print -quit)
-          test -n "$MAIN_ACTIVITY"
-          grep -q "package com.jandali.arabmarket" "$MAIN_ACTIVITY"
-          rm -rf _android_scaffold
-
-      - name: Analyze and build Android debug APK for packaging verification
-        working-directory: html_wrapper
-        run: |
-          flutter pub get
-          flutter analyze --no-fatal-infos
-          flutter build apk --debug
-          APK="build/app/outputs/flutter-apk/app-debug.apk"
-          test -s "$APK"
-          unzip -l "$APK" | grep -q "assets/flutter_assets/assets/vendor/leaflet.js"
-          unzip -l "$APK" | grep -q "assets/flutter_assets/assets/vendor/leaflet.css"
-
-  render-blue-radius-without-map-tiles:
+  validate-map-and-android:
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout
@@ -100,28 +28,40 @@ jobs:
         with:
           node-version: 22
 
-      - name: Download and verify pinned Leaflet assets
+      - name: Download Leaflet test fixtures
         working-directory: html_wrapper
-        shell: bash
         run: |
-          set -euo pipefail
           mkdir -p assets/vendor
-          curl --fail --location --silent --show-error --retry 3 \
-            https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js \
-            --output assets/vendor/leaflet.js
-          curl --fail --location --silent --show-error --retry 3 \
-            https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css \
-            --output assets/vendor/leaflet.css
-          js_hash="$(openssl dgst -sha256 -binary assets/vendor/leaflet.js | openssl base64 -A)"
-          css_hash="$(openssl dgst -sha256 -binary assets/vendor/leaflet.css | openssl base64 -A)"
-          test "$js_hash" = "20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
-          test "$css_hash" = "p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
+          curl --fail --location --silent --show-error --retry 3 https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js --output assets/vendor/leaflet.js
+          curl --fail --location --silent --show-error --retry 3 https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css --output assets/vendor/leaflet.css
+
+      - name: Check direct CDN loading and preserved blue radius
+        run: |
+          ! grep -q 'jandali-leaflet-ready\|jandaliNativeApp\|LocalLeafletAssets\|12000' map.html
+          grep -q 'cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js' map.html
+          grep -q 'unpkg.com/leaflet@1.9.4/dist/leaflet.js' map.html
+          grep -q 'Math.min(25' map.html
+          grep -q '#1677ff' map.html
+          ! grep -q 'LocalLeafletAssets\|dart:async' html_wrapper/lib/main.dart
+          node --check tools/test-local-leaflet-render.cjs
 
       - name: Install headless Chromium test runner
         run: |
           npm install --prefix /tmp/jandali-playwright --no-save playwright@1.55.0
           /tmp/jandali-playwright/node_modules/.bin/playwright install --with-deps chromium
 
-      - name: Verify blue radius renders while map tile requests are blocked
+      - name: Verify primary CDN and unpkg fallback render the blue radius
         run: |
           NODE_PATH=/tmp/jandali-playwright/node_modules node tools/test-local-leaflet-render.cjs
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Analyze Android wrapper without changing picker settings
+        working-directory: html_wrapper
+        run: |
+          flutter pub get
+          flutter analyze --no-fatal-infos

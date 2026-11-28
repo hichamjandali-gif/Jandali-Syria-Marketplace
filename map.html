@@ -23,14 +23,6 @@
       const lon=Number(params.get("lon"));
       const radius=Math.max(1,Math.min(25,Number(params.get("radius"))||5))*1000;
       const error=document.getElementById("error");
-      let started=false;
-      let errorTimer=null;
-      let nativeApp=false;
-
-      try {
-        nativeApp = window.parent !== window &&
-          new URLSearchParams(window.parent.location.search).get("jandaliNativeApp") === "1";
-      } catch (_) {}
 
       if(!Number.isFinite(lat)||!Number.isFinite(lon)||Math.abs(lat)>90||Math.abs(lon)>180){
         error.hidden=false;
@@ -39,9 +31,7 @@
       }
 
       function startMap(){
-        if(started||!window.L) return;
-        started=true;
-        if(errorTimer) clearTimeout(errorTimer);
+        if(!window.L) return;
         error.hidden=true;
         const map=window.L.map("map",{zoomControl:true,scrollWheelZoom:true}).setView([lat,lon],12);
         window.L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{
@@ -59,51 +49,40 @@
         window.addEventListener("resize",()=>map.invalidateSize());
       }
 
-      function loadBrowserLeaflet(){
-        if(window.L){startMap();return;}
+      function loadLeaflet(){
+        const css=document.createElement("link");
+        css.rel="stylesheet";
+        css.href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css";
+        css.onerror=()=>{
+          css.onerror=null;
+          css.href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css";
+        };
+        document.head.appendChild(css);
+
         const sources=[
           "https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js",
           "https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
         ];
-        const cssSources=[
-          "https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css",
-          "https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
-        ];
-        const css=document.createElement("link");
-        css.rel="stylesheet";
-        css.href=cssSources[0];
-        css.onerror=()=>{css.onerror=null;css.href=cssSources[1];};
-        document.head.appendChild(css);
-        let index=0;
-        function attempt(){
-          if(window.L){startMap();return;}
-          if(index>=sources.length){error.hidden=false;return;}
+        let sourceIndex=0;
+        function loadNext(){
+          if(sourceIndex>=sources.length){
+            error.hidden=false;
+            return;
+          }
           const script=document.createElement("script");
-          script.src=sources[index++];
+          script.src=sources[sourceIndex++];
           script.crossOrigin="anonymous";
-          script.onload=()=>window.L?startMap():attempt();
-          script.onerror=()=>{script.remove();attempt();};
+          script.onload=()=>startMap();
+          script.onerror=()=>{
+            script.remove();
+            loadNext();
+          };
           document.head.appendChild(script);
         }
-        attempt();
+        loadNext();
       }
 
-      if(window.L){
-        startMap();
-      }else if(nativeApp){
-        // Android WebView receives the pinned Leaflet files from the APK.
-        // Never request the Leaflet CDN from the native app at runtime.
-        window.addEventListener("jandali-leaflet-ready",startMap,{once:true});
-        errorTimer=setTimeout(()=>{
-          if(!started){
-            error.hidden=false;
-            error.textContent="تعذر تشغيل مكتبة الخريطة المحلية داخل التطبيق.";
-          }
-        },12000);
-      }else{
-        // Keep the public GitHub Pages map working in ordinary browsers.
-        loadBrowserLeaflet();
-      }
+      loadLeaflet();
     })();
   </script>
 </body>
