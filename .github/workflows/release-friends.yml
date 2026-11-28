@@ -28,6 +28,25 @@ jobs:
           channel: stable
           cache: true
 
+      - name: Bundle pinned Leaflet assets for local WebView use
+        working-directory: html_wrapper
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p assets/vendor
+          curl --fail --location --silent --show-error --retry 3 \
+            https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js \
+            --output assets/vendor/leaflet.js
+          curl --fail --location --silent --show-error --retry 3 \
+            https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css \
+            --output assets/vendor/leaflet.css
+          js_hash="$(openssl dgst -sha256 -binary assets/vendor/leaflet.js | openssl base64 -A)"
+          css_hash="$(openssl dgst -sha256 -binary assets/vendor/leaflet.css | openssl base64 -A)"
+          test "$js_hash" = "20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
+          test "$css_hash" = "p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
+          test -s assets/vendor/leaflet.js
+          test -s assets/vendor/leaflet.css
+
       # The HTML wrapper loads the already-hosted HTML marketplace.
       # Backend configuration stays in that hosted page; this build only
       # packages the wrapper and does not require a backend build secret.

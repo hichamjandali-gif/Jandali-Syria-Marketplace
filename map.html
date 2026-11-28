@@ -5,7 +5,6 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
   <meta name="referrer" content="strict-origin-when-cross-origin">
   <title>خريطة السوق العربي</title>
-  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css" crossorigin="" onerror="this.onerror=null;this.href='https://unpkg.com/leaflet@1.9.4/dist/leaflet.css'">
   <style>
     html,body,#map{width:100%;height:100%;margin:0;padding:0;background:#e8eaed}
     body{overflow:hidden;font-family:system-ui,Tahoma,sans-serif}
@@ -18,12 +17,20 @@
   <div id="map" role="application" aria-label="خريطة OpenStreetMap"></div>
   <div id="error" class="map-error" hidden>تعذر تحميل مكتبة الخريطة. ما زال بإمكانك اختيار المدينة وتأكيد الموقع.</div>
   <script>
-    (async function(){
+    (function(){
       const params=new URLSearchParams(location.search);
       const lat=Number(params.get("lat"));
       const lon=Number(params.get("lon"));
-      const radius=Math.max(1,Math.min(50,Number(params.get("radius"))||5))*1000;
+      const radius=Math.max(1,Math.min(25,Number(params.get("radius"))||5))*1000;
       const error=document.getElementById("error");
+      let started=false;
+      let errorTimer=null;
+      let nativeApp=false;
+
+      try {
+        nativeApp = window.parent !== window &&
+          new URLSearchParams(window.parent.location.search).get("jandaliNativeApp") === "1";
+      } catch (_) {}
 
       if(!Number.isFinite(lat)||!Number.isFinite(lon)||Math.abs(lat)>90||Math.abs(lon)>180){
         error.hidden=false;
@@ -31,48 +38,72 @@
         return;
       }
 
-      async function loadLeaflet(){
-        if(window.L) return true;
+      function startMap(){
+        if(started||!window.L) return;
+        started=true;
+        if(errorTimer) clearTimeout(errorTimer);
+        error.hidden=true;
+        const map=window.L.map("map",{zoomControl:true,scrollWheelZoom:true}).setView([lat,lon],12);
+        window.L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{
+          maxZoom:19,
+          attribution:'© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>'
+        }).addTo(map);
+        window.L.circleMarker([lat,lon],{
+          radius:7,color:"#ffffff",weight:3,fillColor:"#1677ff",fillOpacity:1
+        }).addTo(map);
+        const area=window.L.circle([lat,lon],{
+          radius:radius,color:"#1677ff",weight:3,fillColor:"#1677ff",fillOpacity:0.12
+        }).addTo(map);
+        map.fitBounds(area.getBounds(),{padding:[18,18],maxZoom:14});
+        setTimeout(()=>map.invalidateSize(true),250);
+        window.addEventListener("resize",()=>map.invalidateSize());
+      }
+
+      function loadBrowserLeaflet(){
+        if(window.L){startMap();return;}
         const sources=[
           "https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js",
           "https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
         ];
-        for(const src of sources){
-          try{
-            await new Promise((resolve,reject)=>{
-              const script=document.createElement("script");
-              script.src=src;
-              script.crossOrigin="anonymous";
-              script.onload=resolve;
-              script.onerror=()=>{
-                script.remove();
-                reject(new Error("Leaflet source failed: "+src));
-              };
-              document.head.appendChild(script);
-            });
-            if(window.L) return true;
-          }catch(_){}
+        const cssSources=[
+          "https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css",
+          "https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+        ];
+        const css=document.createElement("link");
+        css.rel="stylesheet";
+        css.href=cssSources[0];
+        css.onerror=()=>{css.onerror=null;css.href=cssSources[1];};
+        document.head.appendChild(css);
+        let index=0;
+        function attempt(){
+          if(window.L){startMap();return;}
+          if(index>=sources.length){error.hidden=false;return;}
+          const script=document.createElement("script");
+          script.src=sources[index++];
+          script.crossOrigin="anonymous";
+          script.onload=()=>window.L?startMap():attempt();
+          script.onerror=()=>{script.remove();attempt();};
+          document.head.appendChild(script);
         }
-        return false;
+        attempt();
       }
 
-      const loaded=await loadLeaflet();
-      if(!loaded){
-        error.hidden=false;
-        return;
+      if(window.L){
+        startMap();
+      }else if(nativeApp){
+        // Android WebView receives the pinned Leaflet files from the APK.
+        // Never request the Leaflet CDN from the native app at runtime.
+        window.addEventListener("jandali-leaflet-ready",startMap,{once:true});
+        errorTimer=setTimeout(()=>{
+          if(!started){
+            error.hidden=false;
+            error.textContent="تعذر تشغيل مكتبة الخريطة المحلية داخل التطبيق.";
+          }
+        },12000);
+      }else{
+        // Keep the public GitHub Pages map working in ordinary browsers.
+        loadBrowserLeaflet();
       }
-
-      const map=window.L.map("map",{zoomControl:true,scrollWheelZoom:true}).setView([lat,lon],12);
-      window.L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{
-        maxZoom:19,
-        attribution:'© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>'
-      }).addTo(map);
-      window.L.marker([lat,lon]).addTo(map);
-      window.L.circle([lat,lon],{radius:radius,color:"#16834a",weight:2,fillColor:"#4caf50",fillOpacity:.08}).addTo(map);
-      const bounds=window.L.circle([lat,lon],{radius:radius}).getBounds();
-      map.fitBounds(bounds,{padding:[18,18],maxZoom:14});
-      setTimeout(()=>map.invalidateSize(true),250);
-      window.addEventListener("resize",()=>map.invalidateSize());
     })();
   </script>
 </body>
