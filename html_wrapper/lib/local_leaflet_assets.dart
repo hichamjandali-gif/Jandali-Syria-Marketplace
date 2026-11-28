@@ -49,7 +49,7 @@ class LocalLeafletAssets {
         throw new Error('Bundled Leaflet did not initialize in map iframe');
       }
       doc.documentElement.dataset.jandaliLeafletInjected = '1';
-      frame.contentWindow.dispatchEvent(new Event('jandali-leaflet-ready'));
+      frame.contentWindow.dispatchEvent(new frame.contentWindow.Event('jandali-leaflet-ready'));
     } catch (error) {
       console.warn('Jandali local Leaflet injection failed:', error);
     }
