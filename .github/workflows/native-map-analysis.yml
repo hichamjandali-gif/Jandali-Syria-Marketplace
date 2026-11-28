@@ -1,0 +1,45 @@
+name: Native Google Maps Flutter analysis
+
+on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "html_wrapper/**"
+      - "index.html"
+      - "cloud-bridge.js"
+      - "map.html"
+      - ".github/workflows/native-map-analysis.yml"
+  push:
+    branches:
+      - feature/google-maps-native-kassel
+    paths:
+      - "html_wrapper/**"
+      - "index.html"
+      - "cloud-bridge.js"
+      - "map.html"
+      - ".github/workflows/native-map-analysis.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  analyze:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Resolve dependencies
+        working-directory: html_wrapper
+        run: flutter pub get
+
+      - name: Analyze Dart code
+        working-directory: html_wrapper
+        run: flutter analyze --no-fatal-infos
