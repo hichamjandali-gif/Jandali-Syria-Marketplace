@@ -56,7 +56,7 @@ jobs:
           import re
           from pathlib import Path
           html = Path("map.html").read_text()
-          scripts = re.findall(r"<script>([\\s\\S]*?)</script>", html)
+          scripts = re.findall(r"<script>([\s\S]*?)</script>", html)
           if len(scripts) != 1:
               raise SystemExit(f"Expected one inline map script, found {len(scripts)}")
           Path("/tmp/map-inline.js").write_text(scripts[0])
