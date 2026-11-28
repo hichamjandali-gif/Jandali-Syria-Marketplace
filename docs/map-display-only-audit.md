@@ -37,7 +37,7 @@ The `NavigationDelegate` in `main.dart` remains because it handles HTTPS navigat
 - The source changes have been committed, but Flutter dependency resolution, Dart analysis, Android compilation and real-device operation must be verified by the GitHub Actions run and a physical phone test. Do not treat this branch as release-ready until those checks pass.
 - The existing geocoding package is retained. Its coverage and service limits in Syria have not been independently validated here.
 - OpenFreeMap/OSM street-level detail varies by city and neighbourhood. Do not claim complete Syrian street or building coverage before field testing.
-- Search radius filtering in the current HTML marketplace is client-side and must be audited separately for completeness and scale. The map circle alone does not guarantee that all matching ads are returned.
+- The selected radius is now applied by the existing client-side distance filter to the main text-search results and category results. It only filters the listings already loaded by the current web layer; it is not a server-side PostGIS/RPC query and is not sufficient for a large marketplace. Ads without valid `lat`/`lng` are excluded when a center is selected. A separate, approved backend phase is still needed for complete scalable radius search.
 - Listing preview requires valid `lat` and `lng` coordinates on the listing. Listings without coordinates show a message instead of inventing a location.
 - OpenFreeMap's public instance has no SLA. Plan a provider switch or self-hosting before depending on it for a high-availability commercial service.
 
