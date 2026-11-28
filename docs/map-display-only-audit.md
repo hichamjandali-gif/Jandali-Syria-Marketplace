@@ -50,3 +50,17 @@ The `NavigationDelegate` in `main.dart` remains because it handles HTTPS navigat
 ## Protected scope
 
 This work is limited to `feature/google-maps-native-kassel`. It does not merge to `main`, create a release, change Supabase data/schema, alter account records, or intentionally change photo selection/upload code. No Google Maps API key or billing setup is used by this implementation.
+
+
+## CI verification — 2026-11-28
+
+GitHub Actions run: [Native MapLibre Flutter analysis #20](https://github.com/hichamjandali-gif/Jandali-Syria-Marketplace/actions/runs/46200906490)
+
+- Flutter: 3.50.1 stable.
+- Dart: 3.14.0 stable.
+- `flutter pub get`: passed.
+- `flutter analyze --no-fatal-infos`: passed with two informational deprecation notices for `package:flutter/material.dart` in `main.dart` and `native_map_picker_page.dart`; no Dart errors were reported.
+- Temporary Android scaffold generation: passed, using package `com.jandali.arabmarket`.
+- `flutter build apk --debug`: passed; runner log confirms `Built build/app/outputs/flutter-apk/app-debug.apk`.
+- The debug APK was built on the CI runner only; it was not uploaded as an artifact, released, or installed on a physical phone.
+- Physical Samsung A71 validation remains outstanding. This CI result confirms dependency resolution, static analysis exit status and Android debug compilation; it does not prove runtime map tile loading, GPS, geocoding, or touch/camera behavior on-device.
