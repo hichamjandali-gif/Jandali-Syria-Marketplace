@@ -147,7 +147,7 @@ class _MarketWebViewPageState extends State<MarketWebViewPage> {
         element.children.length === 0 &&
         (element.textContent || '').includes('نطاق البحث')
       );
-    const match = latinDigits(label && label.textContent).match(/(\\d{1,3})\\s*كم/);
+    const match = latinDigits(label && label.textContent).match(/(\d{1,3})\s*كم/);
     const value = match ? Number(match[1]) : 25;
     return Number.isFinite(value) ? Math.max(2, Math.min(500, value)) : 25;
   }
