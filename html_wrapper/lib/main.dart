@@ -133,34 +133,83 @@ class _MarketWebViewPageState extends State<MarketWebViewPage> {
 (function () {
   if (window.__JANDALI_NATIVE_MAP_OBSERVER__) return;
   window.__JANDALI_NATIVE_MAP_OBSERVER__ = true;
-  let opened = false;
+  let searchMapOpened = false;
+
+  function latinDigits(value) {
+    return String(value || '')
+      .replace(/[٠-٩]/g, digit => String(digit.charCodeAt(0) - 1632))
+      .replace(/[۰-۹]/g, digit => String(digit.charCodeAt(0) - 1776));
+  }
+
+  function selectedRadiusKm() {
+    const label = Array.from(document.querySelectorAll('span'))
+      .find(element =>
+        element.children.length === 0 &&
+        (element.textContent || '').includes('نطاق البحث')
+      );
+    const match = latinDigits(label && label.textContent).match(/(\\d{1,3})\\s*كم/);
+    const value = match ? Number(match[1]) : 25;
+    return Number.isFinite(value) ? Math.max(2, Math.min(500, value)) : 25;
+  }
+
+  function findSearchMapFrame() {
+    return Array.from(document.querySelectorAll('iframe')).find(frame => {
+      try {
+        const url = new URL(frame.src, window.location.href);
+        return url.hostname.endsWith('openstreetmap.org') &&
+          url.pathname === '/export/embed.html' &&
+          url.searchParams.has('marker');
+      } catch (_) {
+        return false;
+      }
+    });
+  }
+
+  function validCoordinates(latitude, longitude) {
+    return Number.isFinite(latitude) &&
+      Number.isFinite(longitude) &&
+      Math.abs(latitude) <= 90 &&
+      Math.abs(longitude) <= 180;
+  }
 
   function scan() {
-    const frame = Array.from(document.querySelectorAll('iframe'))
-      .find((item) => /\/map\.html(?:\?|$)/.test(item.src || ''));
+    const frame = findSearchMapFrame();
     if (!frame) {
-      opened = false;
+      searchMapOpened = false;
       return;
     }
-    if (opened || !window.JandaliNativeMap) return;
+    if (searchMapOpened || !window.JandaliNativeMap) return;
 
     try {
       const url = new URL(frame.src, window.location.href);
-      const latitude = Number(url.searchParams.get('lat'));
-      const longitude = Number(url.searchParams.get('lon'));
-      const radiusKm = Number(url.searchParams.get('radius')) || 25;
-      if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return;
-      opened = true;
+      const marker = (url.searchParams.get('marker') || '').split(',');
+      const latitude = Number(marker[0]);
+      const longitude = Number(marker[1]);
+      if (!validCoordinates(latitude, longitude)) return;
+
+      searchMapOpened = true;
       window.JandaliNativeMap.postMessage(JSON.stringify({
         action: 'open',
         latitude: latitude,
         longitude: longitude,
-        radiusKm: radiusKm
+        radiusKm: selectedRadiusKm()
       }));
     } catch (error) {
       console.warn('Jandali native map bridge:', error);
     }
   }
+
+  window.addEventListener('jandaliOpenListingMap', event => {
+    const detail = event.detail || {};
+    const latitude = Number(detail.latitude);
+    const longitude = Number(detail.longitude);
+    if (!validCoordinates(latitude, longitude) || !window.JandaliNativeMap) return;
+    window.JandaliNativeMap.postMessage(JSON.stringify({
+      action: 'preview',
+      latitude: latitude,
+      longitude: longitude
+    }));
+  });
 
   new MutationObserver(scan).observe(document.documentElement, {
     childList: true,
@@ -190,7 +239,8 @@ class _MarketWebViewPageState extends State<MarketWebViewPage> {
       debugPrint('Ignoring invalid native map message');
       return;
     }
-    if (message['action'] != 'open') return;
+    final action = message['action'];
+    if (action != 'open' && action != 'preview') return;
 
     final latitude = (message['latitude'] as num?)?.toDouble();
     final longitude = (message['longitude'] as num?)?.toDouble();
@@ -206,6 +256,18 @@ class _MarketWebViewPageState extends State<MarketWebViewPage> {
 
     _nativeMapOpen = true;
     try {
+      if (action == 'preview') {
+        await Navigator.of(context).push<void>(
+          MaterialPageRoute(
+            builder: (_) => NativeMapPreviewPage(
+              latitude: latitude,
+              longitude: longitude,
+            ),
+          ),
+        );
+        return;
+      }
+
       final result = await Navigator.of(context).push<NativeMapSelection>(
         MaterialPageRoute(
           builder: (_) => NativeMapPickerPage(
