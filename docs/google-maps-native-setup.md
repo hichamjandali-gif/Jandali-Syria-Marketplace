@@ -1,5 +1,7 @@
 # إعداد Google Maps Native لتطبيق السوق العربي
 
+> **تحذير: لا تستخدم هذه التعليمات لتطبيق السوق السوري.** Google Maps Platform تدرج سوريا ضمن المناطق المحظورة في شروطها الرسمية. هذا الفرع مغلق وغير قابل للدمج أو الإصدار للسوق السوري. لا تنشئ API key ولا تربط Billing لهذا الغرض. راجع https://cloud.google.com/maps-platform/terms/maps-prohibited-territories
+
 هذه الخطوات مطلوبة مرة واحدة قبل اختبار خريطة Google على هاتف Android.
 
 ## 1. إعداد Google Cloud
