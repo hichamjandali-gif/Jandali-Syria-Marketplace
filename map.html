@@ -21,7 +21,7 @@
       const params=new URLSearchParams(location.search);
       const lat=Number(params.get("lat"));
       const lon=Number(params.get("lon"));
-      const radius=Math.max(1,Math.min(25,Number(params.get("radius"))||5))*1000;
+      const radius=Math.max(2,Math.min(500,Number(params.get("radius"))||25))*1000;
       const error=document.getElementById("error");
       let started=false;
       let errorTimer=null;
@@ -91,15 +91,10 @@
       if(window.L){
         startMap();
       }else if(nativeApp){
-        // Android WebView receives the pinned Leaflet files from the APK.
-        // Never request the Leaflet CDN from the native app at runtime.
-        window.addEventListener("jandali-leaflet-ready",startMap,{once:true});
-        errorTimer=setTimeout(()=>{
-          if(!started){
-            error.hidden=false;
-            error.textContent="تعذر تشغيل مكتبة الخريطة المحلية داخل التطبيق.";
-          }
-        },12000);
+        // The Android app opens a separate Google Maps SDK screen through
+        // its WebView-to-Flutter bridge. Do not load Leaflet or any map CDN here.
+        error.hidden=false;
+        error.textContent="خريطة Google الأصلية تُعرض من التطبيق.";
       }else{
         // Keep the public GitHub Pages map working in ordinary browsers.
         loadBrowserLeaflet();
