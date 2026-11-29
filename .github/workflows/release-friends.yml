@@ -1,4 +1,4 @@
-name: Build Arab Market MapLibre HTML wrapper signed APK or AAB
+name: Build Arab Market Leaflet WebView wrapper signed APK or AAB
 
 on:
   workflow_dispatch:
@@ -20,7 +20,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
@@ -85,8 +85,6 @@ jobs:
           text = re.sub(r'applicationId = "[^"]+"', 'applicationId = "com.jandali.arabmarket"', text, count=1)
           if 'applicationId = "com.jandali.arabmarket"' not in text:
               raise SystemExit("Could not set official applicationId")
-          # MapLibre Native requires Android API 24 or newer.
-          text = re.sub(r'minSdk\s*=\s*flutter\.minSdkVersion', 'minSdk = 24', text, count=1)
           # Wire the permanent keystore into the generated Android release signing config.
           signing = '''
               signingConfigs {
@@ -190,7 +188,7 @@ jobs:
           fi
 
       - name: Upload signed build as test artifact only (no Release)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v5
         with:
           name: arab-market-${{ inputs.format }}-test
           path: arab-market.${{ inputs.format }}
