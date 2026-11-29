@@ -7,7 +7,6 @@ import 'package:image_picker/image_picker.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'package:webview_flutter_android/webview_flutter_android.dart';
 
-import 'local_leaflet_assets.dart';
 import 'native_map_picker_page.dart';
 
 const String marketUrl =
@@ -93,7 +92,6 @@ class _MarketWebViewPageState extends State<MarketWebViewPage> {
             if (mounted) setState(() => _loading = false);
             // Install the APK-bundled Leaflet files into the same-origin map.html
             // iframe. This avoids CDN/native-map SDK loading failures on Android.
-            unawaited(LocalLeafletAssets.install(controller));
             unawaited(_installNativeMapBridge(controller));
           },
           onWebResourceError: (error) {
@@ -135,87 +133,30 @@ class _MarketWebViewPageState extends State<MarketWebViewPage> {
   Future<void> _installNativeMapBridge(WebViewController controller) async {
     const script = r'''
 (function () {
-  if (window.__JANDALI_NATIVE_MAP_OBSERVER__) return;
-  window.__JANDALI_NATIVE_MAP_OBSERVER__ = true;
-  let lastOpenedMapSrc = '';
-  let suppressNextMapOpen = false;
-
-  function latinDigits(value) {
-    return String(value || '')
-      .replace(/[٠-٩]/g, digit => String(digit.charCodeAt(0) - 1632))
-      .replace(/[۰-۹]/g, digit => String(digit.charCodeAt(0) - 1776));
-  }
-
-  function selectedRadiusKm() {
-    const label = Array.from(document.querySelectorAll('span'))
-      .find(element => element.children.length === 0 &&
-        (element.textContent || '').includes('نطاق البحث'));
-    const match = latinDigits(label && label.textContent).match(/(\d{1,3})\s*كم/);
-    const value = match ? Number(match[1]) : 25;
-    return Number.isFinite(value) ? Math.max(2, Math.min(500, value)) : 25;
-  }
-
-  // The actual marketplace iframe is our own map.html, not an OSM export iframe.
-  function findSearchMapFrame() {
-    return Array.from(document.querySelectorAll('iframe')).find(frame => {
-      try {
-        const url = new URL(frame.src, window.location.href);
-        return url.hostname === window.location.hostname &&
-          url.pathname.endsWith('/map.html') &&
-          url.searchParams.has('lat') &&
-          url.searchParams.has('lon');
-      } catch (_) {
-        return false;
-      }
-    });
-  }
+  if (window.__JANDALI_LEAFLET_PICKER_BRIDGE__) return;
+  window.__JANDALI_LEAFLET_PICKER_BRIDGE__ = true;
 
   function validCoordinates(latitude, longitude) {
     return Number.isFinite(latitude) && Number.isFinite(longitude) &&
       Math.abs(latitude) <= 90 && Math.abs(longitude) <= 180;
   }
 
-  function scan() {
-    const frame = findSearchMapFrame();
-    if (!frame) {
-      lastOpenedMapSrc = '';
-      return;
-    }
-    if (!window.JandaliNativeMap) return;
-
-    try {
-      const url = new URL(frame.src, window.location.href);
-      if (url.href === lastOpenedMapSrc) return;
-      if (suppressNextMapOpen) {
-        suppressNextMapOpen = false;
-        lastOpenedMapSrc = url.href;
-        return;
-      }
-
-      const latitude = Number(url.searchParams.get('lat'));
-      const longitude = Number(url.searchParams.get('lon'));
-      const radius = Number(url.searchParams.get('radius')) || selectedRadiusKm();
-      if (!validCoordinates(latitude, longitude)) return;
-
-      lastOpenedMapSrc = url.href;
-      window.JandaliNativeMap.postMessage(JSON.stringify({
-        action: 'open',
-        latitude: latitude,
-        longitude: longitude,
-        radiusKm: Math.max(2, Math.min(500, radius))
-      }));
-    } catch (error) {
-      console.warn('Jandali native map bridge:', error);
-    }
-  }
-
-  // After confirming a selection, the parent page updates its iframe URL.
-  // Suppress that one URL change so the picker does not reopen in a loop.
-  window.addEventListener('jandaliNativeLocationSelected', () => {
-    suppressNextMapOpen = true;
+  // Every location-search button opens the one Leaflet WebView picker.
+  window.addEventListener('jandaliRequestNativeMap', function (event) {
+    const detail = event.detail || {};
+    const latitude = Number(detail.latitude);
+    const longitude = Number(detail.longitude);
+    if (!validCoordinates(latitude, longitude) || !window.JandaliNativeMap) return;
+    window.JandaliNativeMap.postMessage(JSON.stringify({
+      action: 'open',
+      latitude: latitude,
+      longitude: longitude,
+      radiusKm: Math.max(2, Math.min(500, Number(detail.radiusKm) || 25))
+    }));
   });
 
-  window.addEventListener('jandaliOpenListingMap', event => {
+  // Listing-location previews also use Leaflet, not a second map engine.
+  window.addEventListener('jandaliOpenListingMap', function (event) {
     const detail = event.detail || {};
     const latitude = Number(detail.latitude);
     const longitude = Number(detail.longitude);
@@ -226,20 +167,12 @@ class _MarketWebViewPageState extends State<MarketWebViewPage> {
       longitude: longitude
     }));
   });
-
-  new MutationObserver(scan).observe(document.documentElement, {
-    childList: true,
-    subtree: true,
-    attributes: true,
-    attributeFilter: ['src']
-  });
-  scan();
 })();
 ''';
     try {
       await controller.runJavaScript(script);
     } catch (error) {
-      debugPrint('Native map bridge installation failed: $error');
+      debugPrint('Leaflet picker bridge installation failed: $error');
     }
   }
 
