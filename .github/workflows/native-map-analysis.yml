@@ -79,7 +79,7 @@ jobs:
               raise SystemExit(f"Expected one inline map script, found {len(map_scripts)}")
           Path("/tmp/jandali-map.js").write_text(map_scripts[0])
           dart = Path("html_wrapper/lib/local_leaflet_assets.dart").read_text()
-          match = re.search(r"const bootstrap = '''([\s\S]*?)''';", dart)
+          match = re.search(r"final bootstrap = '''([\s\S]*?)''';", dart)
           if not match:
               raise SystemExit("Local Leaflet bootstrap script not found")
           Path("/tmp/jandali-leaflet-bridge.js").write_text(match.group(1))
