@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -62,6 +64,7 @@ class _NativeMapPickerPageState extends State<NativeMapPickerPage> {
   final Geocoding _geocoding = Geocoding();
 
   bool _busy = false;
+  DateTime? _lastSearchRequestAt;
   String _city = '';
   String _country = '';
   String _postalCode = '';
@@ -244,27 +247,115 @@ class _NativeMapPickerPageState extends State<NativeMapPickerPage> {
 
   Future<void> _searchPlace() async {
     final query = _searchController.text.trim();
-    if (query.isEmpty) return;
+    if (query.isEmpty || _busy) return;
 
     setState(() {
       _busy = true;
       _status = 'جارٍ البحث عن $query…';
     });
-    try {
-      final locations = await _geocoding.locationFromAddress(query);
-      if (locations.isEmpty) throw Exception('لم يتم العثور على المكان');
 
-      final location = locations.first;
-      _center = Geographic(lon: location.longitude, lat: location.latitude);
-      if (mounted) setState(() {});
-      await _resolveAddress(_center);
-    } catch (_) {
+    HttpClient? client;
+    try {
+      // Nominatim is used only after an explicit user search (never autocomplete).
+      // Keep requests at least one second apart and identify this app.
+      final now = DateTime.now();
+      final previous = _lastSearchRequestAt;
+      if (previous != null) {
+        final wait = const Duration(seconds: 1) - now.difference(previous);
+        if (wait > Duration.zero) await Future<void>.delayed(wait);
+      }
+      _lastSearchRequestAt = DateTime.now();
+
+      client = HttpClient()..connectionTimeout = const Duration(seconds: 12);
+      final uri = Uri.https(
+        'nominatim.openstreetmap.org',
+        '/search',
+        <String, String>{
+          'q': query,
+          'format': 'jsonv2',
+          'addressdetails': '1',
+          'limit': '5',
+          'accept-language': 'ar,de,en',
+        },
+      );
+      final request = await client.getUrl(uri);
+      request.headers.set(
+        HttpHeaders.userAgentHeader,
+        'JandaliSyriaMarketplace/1.0',
+      );
+      request.headers.set(HttpHeaders.acceptHeader, 'application/json');
+      final response = await request.close().timeout(
+            const Duration(seconds: 18),
+          );
+      final body = await response.transform(utf8.decoder).join();
+      if (response.statusCode != HttpStatus.ok) {
+        throw HttpException('Geocoding HTTP ${response.statusCode}');
+      }
+
+      final decoded = jsonDecode(body);
+      if (decoded is! List || decoded.isEmpty || decoded.first is! Map) {
+        throw const FormatException('No geocoding result');
+      }
+      final result = Map<String, dynamic>.from(decoded.first as Map);
+      final latitude = double.tryParse('${result['lat'] ?? ''}');
+      final longitude = double.tryParse('${result['lon'] ?? ''}');
+      if (latitude == null ||
+          longitude == null ||
+          !latitude.isFinite ||
+          !longitude.isFinite ||
+          latitude.abs() > 90 ||
+          longitude.abs() > 180) {
+        throw const FormatException('Invalid geocoding coordinates');
+      }
+
+      final address = result['address'] is Map
+          ? Map<String, dynamic>.from(result['address'] as Map)
+          : <String, dynamic>{};
+      String firstAddressValue(List<String> keys) {
+        for (final key in keys) {
+          final value = (address[key] ?? '').toString().trim();
+          if (value.isNotEmpty) return value;
+        }
+        return '';
+      }
+
+      _center = Geographic(lon: longitude, lat: latitude);
+      _postalCode = firstAddressValue(const ['postcode']);
+      _city = firstAddressValue(const [
+        'city',
+        'town',
+        'village',
+        'municipality',
+        'county',
+        'state',
+      ]);
+      _country = firstAddressValue(const ['country']);
+      _district = firstAddressValue(const [
+        'suburb',
+        'neighbourhood',
+        'quarter',
+      ]);
+      if (_city.isEmpty) {
+        _city = (result['name'] ?? '').toString().trim();
+      }
+
+      if (!mounted) return;
+      setState(() {
+        _status = _city.isEmpty
+            ? 'تم العثور على الموقع؛ يمكنك تأكيده على الخريطة'
+            : 'تم العثور على $_city';
+      });
+      await _moveCamera();
+    } catch (error) {
       if (mounted) {
         setState(() {
-          _status = 'تعذّر العثور على المكان. أضف اسم الدولة إلى البحث.';
+          _status =
+              'لم نعثر على المكان. جرّب كتابة المدينة مع الدولة، مثل: دمشق، سوريا';
         });
       }
+      debugPrint('Place search failed: $error');
     } finally {
+      client?.close(force: true);
       if (mounted) setState(() => _busy = false);
     }
   }
@@ -303,6 +394,12 @@ class _NativeMapPickerPageState extends State<NativeMapPickerPage> {
     return Scaffold(
       backgroundColor: Colors.white,
       appBar: AppBar(
+        automaticallyImplyLeading: false,
+        leading: IconButton(
+          tooltip: 'تأكيد المكان',
+          icon: const Icon(Icons.check),
+          onPressed: _confirm,
+        ),
         title: const Text('اختر موقع البحث'),
         backgroundColor: _green,
         foregroundColor: Colors.white,
