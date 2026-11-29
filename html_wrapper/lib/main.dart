@@ -297,6 +297,28 @@ class _MarketWebViewPageState extends State<MarketWebViewPage> {
       debugPrint('Native map screen failed: $error');
       debugPrintStack(stackTrace: stack);
     } finally {
+      if (action == 'open' && mounted) {
+        try {
+          await controller.runJavaScript(r'''
+(function () {
+  const heading = Array.from(document.querySelectorAll('h2')).find(node =>
+    (node.textContent || '').includes('حدد موقعك على الخريطة')
+  );
+  let root = heading;
+  while (root && root !== document.body) {
+    if (root.classList && root.classList.contains('absolute') &&
+        root.classList.contains('inset-0') &&
+        root.classList.contains('z-[70]')) break;
+    root = root.parentElement;
+  }
+  const closeButton = root && root.querySelector('button');
+  if (closeButton) closeButton.click();
+})();
+''');
+        } catch (error) {
+          debugPrint('Legacy location sheet close skipped: $error');
+        }
+      }
       _nativeMapOpen = false;
     }
   }
