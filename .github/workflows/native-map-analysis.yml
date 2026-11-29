@@ -74,12 +74,12 @@ jobs:
           import re
           from pathlib import Path
           map_html = Path("map.html").read_text()
-          map_scripts = re.findall(r"<script>([\\s\\S]*?)</script>", map_html)
+          map_scripts = re.findall(r"<script>([\s\S]*?)</script>", map_html)
           if len(map_scripts) != 1:
               raise SystemExit(f"Expected one inline map script, found {len(map_scripts)}")
           Path("/tmp/jandali-map.js").write_text(map_scripts[0])
           main = Path("html_wrapper/lib/main.dart").read_text()
-          match = re.search(r"const script = r'''([\\s\\S]*?)''';", main)
+          match = re.search(r"const script = r'''([\s\S]*?)''';", main)
           if not match:
               raise SystemExit("Leaflet picker bridge script not found")
           Path("/tmp/jandali-picker-bridge.js").write_text(match.group(1))
