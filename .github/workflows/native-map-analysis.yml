@@ -68,24 +68,28 @@ jobs:
         working-directory: html_wrapper
         run: flutter analyze --no-fatal-infos
 
-      - name: Check map and injected JavaScript syntax
+      - name: Check map and picker JavaScript syntax
         run: |
           python3 - <<'PY'
           import re
           from pathlib import Path
           map_html = Path("map.html").read_text()
-          map_scripts = re.findall(r"<script>([\s\S]*?)</script>", map_html)
+          map_scripts = re.findall(r"<script>([\\s\\S]*?)</script>", map_html)
           if len(map_scripts) != 1:
               raise SystemExit(f"Expected one inline map script, found {len(map_scripts)}")
           Path("/tmp/jandali-map.js").write_text(map_scripts[0])
-          dart = Path("html_wrapper/lib/local_leaflet_assets.dart").read_text()
-          match = re.search(r"final bootstrap = '''([\s\S]*?)''';", dart)
+          main = Path("html_wrapper/lib/main.dart").read_text()
+          match = re.search(r"const script = r'''([\\s\\S]*?)''';", main)
           if not match:
-              raise SystemExit("Local Leaflet bootstrap script not found")
-          Path("/tmp/jandali-leaflet-bridge.js").write_text(match.group(1))
+              raise SystemExit("Leaflet picker bridge script not found")
+          Path("/tmp/jandali-picker-bridge.js").write_text(match.group(1))
+          picker = Path("html_wrapper/lib/native_map_picker_page.dart").read_text()
+          for required in ("assets/vendor/leaflet.js", "assets/vendor/leaflet.css", "jandaliMapSetLocation", "jandaliMapUpdateRadius"):
+              if required not in picker:
+                  raise SystemExit(f"Leaflet picker missing required feature: {required}")
           PY
           node --check /tmp/jandali-map.js
-          node --check /tmp/jandali-leaflet-bridge.js
+          node --check /tmp/jandali-picker-bridge.js
           ! grep -R "package:maplibre/maplibre.dart" html_wrapper/lib
 
       - name: Generate temporary Android project for CI compilation
