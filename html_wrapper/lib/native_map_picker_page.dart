@@ -445,6 +445,40 @@ class _NativeMapPickerPageState extends State<NativeMapPickerPage> {
               ],
             ),
           ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 0),
+            child: Column(
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Text(
+                      'Umkreis',
+                      style: TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                    Text(
+                      '$_radiusKm km',
+                      style: const TextStyle(
+                        color: _green,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ],
+                ),
+                Slider(
+                  value: _radiusKm.toDouble(),
+                  min: 2,
+                  max: 500,
+                  divisions: 498,
+                  activeColor: _green,
+                  onChanged: (value) {
+                    setState(() => _radiusKm = value.round());
+                    unawaited(_moveCamera());
+                  },
+                ),
+              ],
+            ),
+          ),
           Expanded(
             child: Stack(
               children: [
@@ -543,33 +577,6 @@ class _NativeMapPickerPageState extends State<NativeMapPickerPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    const Text(
-                      'نطاق البحث',
-                      style: TextStyle(fontWeight: FontWeight.w700),
-                    ),
-                    Text(
-                      '$_radiusKm كم',
-                      style: const TextStyle(
-                        color: _green,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                  ],
-                ),
-                Slider(
-                  value: _radiusKm.toDouble(),
-                  min: 2,
-                  max: 500,
-                  divisions: 498,
-                  activeColor: _green,
-                  onChanged: (value) {
-                    setState(() => _radiusKm = value.round());
-                    unawaited(_moveCamera());
-                  },
-                ),
                 Text(
                   _status,
                   maxLines: 2,
