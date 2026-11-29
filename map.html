@@ -11,6 +11,8 @@
     #map{position:absolute;inset:0}
     .map-error{position:absolute;z-index:1000;inset:0;display:flex;align-items:center;justify-content:center;padding:24px;text-align:center;background:#f4f5f6;color:#4b5563;font-weight:700;line-height:1.8}
     .leaflet-control-attribution{font-size:10px!important}
+    .jandali-red-pin{width:26px;height:26px;position:relative;background:#e53935;border:3px solid #fff;border-radius:50% 50% 50% 0;transform:rotate(-45deg);box-shadow:0 2px 7px #0006}
+    .jandali-red-pin:after{content:"";position:absolute;width:8px;height:8px;left:6px;top:6px;border-radius:50%;background:#fff}
   </style>
 </head>
 <body>
@@ -25,12 +27,6 @@
       const error=document.getElementById("error");
       let started=false;
       let errorTimer=null;
-      let nativeApp=false;
-
-      try {
-        nativeApp = window.parent !== window &&
-          new URLSearchParams(window.parent.location.search).get("jandaliNativeApp") === "1";
-      } catch (_) {}
 
       if(!Number.isFinite(lat)||!Number.isFinite(lon)||Math.abs(lat)>90||Math.abs(lon)>180){
         error.hidden=false;
@@ -48,9 +44,13 @@
           maxZoom:19,
           attribution:'© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>'
         }).addTo(map);
-        window.L.circleMarker([lat,lon],{
-          radius:7,color:"#ffffff",weight:3,fillColor:"#1677ff",fillOpacity:1
-        }).addTo(map);
+        const redPin=window.L.divIcon({
+          className:"",
+          html:'<div class="jandali-red-pin"></div>',
+          iconSize:[32,38],
+          iconAnchor:[16,34]
+        });
+        window.L.marker([lat,lon],{icon:redPin,keyboard:true,title:"مركز البحث"}).addTo(map);
         const area=window.L.circle([lat,lon],{
           radius:radius,color:"#1677ff",weight:3,fillColor:"#1677ff",fillOpacity:0.12
         }).addTo(map);
@@ -88,15 +88,11 @@
         attempt();
       }
 
+      // Always use the same Leaflet map inside the marketplace WebView and
+      // in ordinary browsers. No native map SDK or GPS is required to render it.
       if(window.L){
         startMap();
-      }else if(nativeApp){
-        // The Android app opens a separate Google Maps SDK screen through
-        // its WebView-to-Flutter bridge. Do not load Leaflet or any map CDN here.
-        error.hidden=false;
-        error.textContent="خريطة Google الأصلية تُعرض من التطبيق.";
       }else{
-        // Keep the public GitHub Pages map working in ordinary browsers.
         loadBrowserLeaflet();
       }
     })();
