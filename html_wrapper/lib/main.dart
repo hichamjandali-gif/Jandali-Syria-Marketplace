@@ -10,7 +10,7 @@ import 'package:webview_flutter_android/webview_flutter_android.dart';
 import 'native_map_picker_page.dart';
 
 const String marketUrl =
-    'https://hichamjandali-gif.github.io/Jandali-Syria-Marketplace/?jandaliNativeApp=1';
+    'https://hichamjandali-gif.github.io/Jandali-Syria-Marketplace/?jandaliNativeApp=1&mapPicker=leaflet-single-20261129';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -88,11 +88,10 @@ class _MarketWebViewPageState extends State<MarketWebViewPage> {
               });
             }
           },
-          onPageFinished: (_) {
+          onPageFinished: (_) async {
             if (mounted) setState(() => _loading = false);
-            // Install the APK-bundled Leaflet files into the same-origin map.html
-            // iframe. This avoids CDN/native-map SDK loading failures on Android.
-            unawaited(_installNativeMapBridge(controller));
+            // Install the picker bridge before the user can open the location sheet.
+            await _installNativeMapBridge(controller);
           },
           onWebResourceError: (error) {
             if (error.description.contains('ERR_UNKNOWN_URL_SCHEME')) {
@@ -135,36 +134,84 @@ class _MarketWebViewPageState extends State<MarketWebViewPage> {
 (function () {
   if (window.__JANDALI_LEAFLET_PICKER_BRIDGE__) return;
   window.__JANDALI_LEAFLET_PICKER_BRIDGE__ = true;
+  let lastOpenedMapSrc = '';
 
   function validCoordinates(latitude, longitude) {
     return Number.isFinite(latitude) && Number.isFinite(longitude) &&
       Math.abs(latitude) <= 90 && Math.abs(longitude) <= 180;
   }
 
-  // Every location-search button opens the one Leaflet WebView picker.
-  window.addEventListener('jandaliRequestNativeMap', function (event) {
-    const detail = event.detail || {};
-    const latitude = Number(detail.latitude);
-    const longitude = Number(detail.longitude);
+  function hideLegacySheet(frame) {
+    let node = frame;
+    while (node && node !== document.body) {
+      if (node.classList && node.classList.contains('absolute') &&
+          node.classList.contains('inset-0') &&
+          node.classList.contains('z-[70]')) {
+        node.style.display = 'none';
+        return;
+      }
+      node = node.parentElement;
+    }
+  }
+
+  function openPicker(latitude, longitude, radiusKm) {
     if (!validCoordinates(latitude, longitude) || !window.JandaliNativeMap) return;
     window.JandaliNativeMap.postMessage(JSON.stringify({
       action: 'open',
       latitude: latitude,
       longitude: longitude,
-      radiusKm: Math.max(2, Math.min(500, Number(detail.radiusKm) || 25))
+      radiusKm: Math.max(2, Math.min(500, Number(radiusKm) || 25))
     }));
+  }
+
+  // New marketplace builds request the picker directly.
+  window.addEventListener('jandaliRequestNativeMap', function (event) {
+    const detail = event.detail || {};
+    openPicker(Number(detail.latitude), Number(detail.longitude), detail.radiusKm);
   });
 
-  // Listing-location previews also use Leaflet, not a second map engine.
+  // Compatibility with the currently published GitHub Pages page:
+  // detect its old location sheet iframe, hide that legacy sheet, and open
+  // the single Leaflet picker instead of showing the old 1–50 km screen.
+  function findLegacyMapFrame() {
+    return Array.from(document.querySelectorAll('iframe')).find(frame => {
+      try {
+        const url = new URL(frame.src, window.location.href);
+        return url.hostname === window.location.hostname &&
+          url.pathname.endsWith('/map.html') &&
+          url.searchParams.has('lat') && url.searchParams.has('lon');
+      } catch (_) { return false; }
+    });
+  }
+
+  function scanLegacySheet() {
+    const frame = findLegacyMapFrame();
+    if (!frame) {
+      lastOpenedMapSrc = '';
+      return;
+    }
+    const url = new URL(frame.src, window.location.href);
+    if (url.href === lastOpenedMapSrc) return;
+    const latitude = Number(url.searchParams.get('lat'));
+    const longitude = Number(url.searchParams.get('lon'));
+    if (!validCoordinates(latitude, longitude)) return;
+    lastOpenedMapSrc = url.href;
+    hideLegacySheet(frame);
+    openPicker(latitude, longitude, url.searchParams.get('radius'));
+  }
+
+  new MutationObserver(scanLegacySheet).observe(document.documentElement, {
+    childList: true, subtree: true, attributes: true, attributeFilter: ['src']
+  });
+  scanLegacySheet();
+
   window.addEventListener('jandaliOpenListingMap', function (event) {
     const detail = event.detail || {};
     const latitude = Number(detail.latitude);
     const longitude = Number(detail.longitude);
     if (!validCoordinates(latitude, longitude) || !window.JandaliNativeMap) return;
     window.JandaliNativeMap.postMessage(JSON.stringify({
-      action: 'preview',
-      latitude: latitude,
-      longitude: longitude
+      action: 'preview', latitude: latitude, longitude: longitude
     }));
   });
 })();
