@@ -192,6 +192,14 @@ class _NativeMapPickerPageState extends State<NativeMapPickerPage> {
             .whereType<String>()
             .where((value) => value.trim().isNotEmpty)
             .join('، ');
+        final addressLabel = [
+          if (_postalCode.isNotEmpty) _postalCode,
+          if (_city.isNotEmpty) _city,
+          if (_country.isNotEmpty) _country,
+        ].join(' ');
+        if (addressLabel.isNotEmpty) {
+          _searchController.text = addressLabel;
+        }
         _status = _city.isEmpty
             ? 'الموقع محدد بالإحداثيات؛ يرجى التأكد من اسم المدينة'
             : 'الموقع المحدد: $_city';
