@@ -17,7 +17,7 @@
 </head>
 <body>
   <div id="map" role="application" aria-label="خريطة OpenStreetMap"></div>
-  <div id="error" class="map-error" hidden>تعذر تحميل مكتبة الخريطة. ما زال بإمكانك اختيار المدينة وتأكيد الموقع.</div>
+  <div id="error" class="map-error" hidden>تعذر تحميل الخريطة. يمكنك إعادة المحاولة.</div>
   <script>
     (function(){
       const params=new URLSearchParams(location.search);
@@ -27,6 +27,12 @@
       const error=document.getElementById("error");
       let started=false;
       let errorTimer=null;
+      let nativeApp=false;
+
+      try {
+        nativeApp = window.parent !== window &&
+          new URLSearchParams(window.parent.location.search).get("jandaliNativeApp") === "1";
+      } catch (_) {}
 
       if(!Number.isFinite(lat)||!Number.isFinite(lon)||Math.abs(lat)>90||Math.abs(lon)>180){
         error.hidden=false;
@@ -44,13 +50,13 @@
           maxZoom:19,
           attribution:'© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>'
         }).addTo(map);
-        const redPin=window.L.divIcon({
+        const pin=window.L.divIcon({
           className:"",
           html:'<div class="jandali-red-pin"></div>',
           iconSize:[32,38],
           iconAnchor:[16,34]
         });
-        window.L.marker([lat,lon],{icon:redPin,keyboard:true,title:"مركز البحث"}).addTo(map);
+        window.L.marker([lat,lon],{icon:pin,title:"مركز البحث"}).addTo(map);
         const area=window.L.circle([lat,lon],{
           radius:radius,color:"#1677ff",weight:3,fillColor:"#1677ff",fillOpacity:0.12
         }).addTo(map);
@@ -88,10 +94,17 @@
         attempt();
       }
 
-      // Always use the same Leaflet map inside the marketplace WebView and
-      // in ordinary browsers. No native map SDK or GPS is required to render it.
       if(window.L){
         startMap();
+      }else if(nativeApp){
+        // Android WebView receives pinned Leaflet from the APK itself.
+        window.addEventListener("jandali-leaflet-ready",startMap,{once:true});
+        errorTimer=setTimeout(()=>{
+          if(!started){
+            error.hidden=false;
+            error.textContent="تعذر تحميل مكتبة الخريطة المرفقة بالتطبيق.";
+          }
+        },12000);
       }else{
         loadBrowserLeaflet();
       }
