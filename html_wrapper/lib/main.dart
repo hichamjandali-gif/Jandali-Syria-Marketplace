@@ -7,6 +7,7 @@ import 'package:image_picker/image_picker.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'package:webview_flutter_android/webview_flutter_android.dart';
 
+import 'local_leaflet_assets.dart';
 import 'native_map_picker_page.dart';
 
 const String marketUrl =
@@ -90,6 +91,9 @@ class _MarketWebViewPageState extends State<MarketWebViewPage> {
           },
           onPageFinished: (_) {
             if (mounted) setState(() => _loading = false);
+            // Install the APK-bundled Leaflet files into the same-origin map.html
+            // iframe. This avoids CDN/native-map SDK loading failures on Android.
+            unawaited(LocalLeafletAssets.install(controller));
             unawaited(_installNativeMapBridge(controller));
           },
           onWebResourceError: (error) {
