@@ -99,15 +99,49 @@ $css
  }
 
  Future<void> _useGps() async{
-  if(_busy)return;setState(()=>_busy=true);
+  if(_busy)return;
+  setState(()=>_busy=true);
   try{
-   if(!await Geolocator.isLocationServiceEnabled())throw Exception('خدمة الموقع مغلقة؛ يمكنك البحث يدوياً');
-   var p=await Geolocator.checkPermission();if(p==LocationPermission.denied)p=await Geolocator.requestPermission();
-   if(p==LocationPermission.denied||p==LocationPermission.deniedForever)throw Exception('إذن GPS غير متاح؛ البحث اليدوي يعمل بدونه');
+   if(!await Geolocator.isLocationServiceEnabled())throw Exception('خدمة الموقع مغلقة. فعّل GPS أو استخدم البحث اليدوي');
+   var permission=await Geolocator.checkPermission();
+   if(permission==LocationPermission.denied)permission=await Geolocator.requestPermission();
+   if(permission==LocationPermission.denied||permission==LocationPermission.deniedForever)throw Exception('إذن الموقع غير متاح؛ يمكنك البحث بالمدينة بدلاً منه');
    final pos=await Geolocator.getCurrentPosition(locationSettings:const LocationSettings(accuracy:LocationAccuracy.high,timeLimit:Duration(seconds:20)));
    _lat=pos.latitude;_lon=pos.longitude;
-   if(_ready&&_web!=null)await _web!.runJavaScript('window.jandaliMapSetLocation('+_lat.toString()+','+_lon.toString()+');window.jandaliMapUpdateRadius('+_radius.toString()+');');
-   if(mounted)setState(()=>_status='تم تحديد موقع GPS');
+
+   // Reverse geocoding is best-effort: GPS positioning still succeeds if the
+   // geocoder is temporarily unavailable or has no postal-code result.
+   try{
+    final client=HttpClient()..connectionTimeout=const Duration(seconds:10);
+    try{
+     final uri=Uri.https('nominatim.openstreetmap.org','/reverse',{
+      'lat':_lat.toStringAsFixed(7),'lon':_lon.toStringAsFixed(7),
+      'format':'jsonv2','addressdetails':'1','zoom':'18'
+     });
+     final request=await client.getUrl(uri);
+     request.headers.set(HttpHeaders.userAgentHeader,'JandaliArabMarket/1.0 (https://github.com/hichamjandali-gif/Jandali-Syria-Marketplace)');
+     request.headers.set(HttpHeaders.acceptLanguageHeader,'ar,en,de');
+     final response=await request.close();
+     if(response.statusCode==HttpStatus.ok){
+      final data=jsonDecode(await utf8.decoder.bind(response).join()) as Map<String,dynamic>;
+      final address=(data['address'] as Map<String,dynamic>?)??{};
+      _postcode=(address['postcode']??'').toString();
+      _city=(address['city']??address['town']??address['village']??address['municipality']??address['county']??'').toString();
+      _country=(address['country']??'').toString();
+      _district=(address['suburb']??address['neighbourhood']??'').toString();
+      final label=[_postcode,_city,_country].where((s)=>s.isNotEmpty).join(' ');
+      if(label.isNotEmpty)_search.text=label;
+     }
+    }finally{client.close(force:true);}
+   }catch(_){}
+
+   if(_ready&&_web!=null){
+    await _web!.runJavaScript('window.jandaliMapSetLocation('+_lat.toString()+','+_lon.toString()+');window.jandaliMapUpdateRadius('+_radius.toString()+');');
+   }
+   if(mounted){
+    final label=[_postcode,_city,_country].where((s)=>s.isNotEmpty).join('، ');
+    setState(()=>_status=label.isEmpty?'تم تحديد موقع GPS':'تم تحديد موقع GPS • '+label);
+   }
   }catch(e){if(mounted)setState(()=>_status=e.toString().replaceFirst('Exception: ',''));}
   finally{if(mounted)setState(()=>_busy=false);}
  }
@@ -120,6 +154,12 @@ $css
   return Scaffold(appBar:AppBar(automaticallyImplyLeading:false,leading:IconButton(tooltip:'تأكيد المكان',onPressed:_confirm,icon:const Icon(Icons.check)),title:const Text('اختر موقع البحث'),backgroundColor:_mapGreen,foregroundColor:Colors.white),
    body:Column(children:[
     Padding(padding:const EdgeInsets.fromLTRB(12,8,12,2),child:TextField(controller:_search,textInputAction:TextInputAction.search,onSubmitted:(_)=>_searchCity(),decoration:InputDecoration(hintText:'ابحث عن مدينة أو رمز بريدي',prefixIcon:const Icon(Icons.search),suffixIcon:IconButton(tooltip:'بحث',onPressed:_busy?null:_searchCity,icon:const Icon(Icons.arrow_forward)),border:const OutlineInputBorder(),isDense:true))),
+    Padding(padding:const EdgeInsets.fromLTRB(12,8,12,4),child:SizedBox(width:double.infinity,height:52,child:ElevatedButton.icon(
+      onPressed:_busy?null:_useGps,
+      icon:_busy?const SizedBox(width:20,height:20,child:CircularProgressIndicator(strokeWidth:2,color:Colors.white)):const Icon(Icons.my_location,size:22),
+      label:const Text('📍 استخدم موقعي الحالي',style:TextStyle(fontSize:15,fontWeight:FontWeight.w800)),
+      style:ElevatedButton.styleFrom(backgroundColor:_mapGreen,foregroundColor:Colors.white,shape:RoundedRectangleBorder(borderRadius:BorderRadius.circular(12))),
+    ))),
     Padding(padding:const EdgeInsets.fromLTRB(16,5,16,0),child:Row(children:[const Text('Umkreis'),const Spacer(),Text('$_radius km')])),
     Slider(value:_radius.toDouble(),min:2,max:500,divisions:498,activeColor:_mapGreen,onChanged:(v){setState(()=>_radius=v.round());unawaited(_updateRadius());}),
     Expanded(child:c==null||!_ready?const Center(child:CircularProgressIndicator()):WebViewWidget(controller:c)),
