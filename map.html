@@ -111,16 +111,19 @@
       function changeZoom(delta){const old=zoom;zoom=clamp(zoom+delta,3,18);if(zoom===old)return;centerWorld=project(centerLat,centerLon,zoom);draw();}
       document.getElementById("zoomIn").addEventListener("click",()=>changeZoom(1));
       document.getElementById("zoomOut").addEventListener("click",()=>changeZoom(-1));
-      map.addEventListener("pointerdown",e=>{if(e.target.closest("button"))return;drag={x:e.clientX,y:e.clientY,world:{x:centerWorld.x,y:centerWorld.y},moved:false};map.setPointerCapture(e.pointerId);});
+      map.addEventListener("pointerdown",e=>{if(e.target.closest("button"))return;drag={x:e.clientX,y:e.clientY,dx:0,dy:0,world:{x:centerWorld.x,y:centerWorld.y},moved:false};map.setPointerCapture(e.pointerId);});
       map.addEventListener("pointermove",e=>{
         if(!drag)return;
-        const dx=e.clientX-drag.x,dy=e.clientY-drag.y;
-        if(Math.abs(dx)+Math.abs(dy)>2)drag.moved=true;
-        centerWorld={x:drag.world.x-dx,y:drag.world.y-dy};
-        updateCenterFromWorld();draw();
+        drag.dx=e.clientX-drag.x;drag.dy=e.clientY-drag.y;
+        if(Math.abs(drag.dx)+Math.abs(drag.dy)>2)drag.moved=true;
+        tiles.style.transform="translate("+drag.dx+"px,"+drag.dy+"px)";
       });
-      map.addEventListener("pointerup",()=>{if(!drag)return;const moved=drag.moved;drag=null;if(moved)tellParent();});
-      map.addEventListener("pointercancel",()=>{drag=null;});
+      map.addEventListener("pointerup",()=>{
+        if(!drag)return;
+        const d=drag;drag=null;tiles.style.transform="";
+        if(d.moved){centerWorld={x:d.world.x-d.dx,y:d.world.y-d.dy};updateCenterFromWorld();draw();tellParent();}
+      });
+      map.addEventListener("pointercancel",()=>{drag=null;tiles.style.transform="";});
       map.addEventListener("wheel",e=>{e.preventDefault();changeZoom(e.deltaY<0?1:-1);},{passive:false});
       if(!valid()){error.hidden=false;error.textContent="اختر مدينة أو استخدم موقعك لعرض الخريطة.";return;}
       zoom=chooseZoom();centerWorld=project(centerLat,centerLon,zoom);draw();
