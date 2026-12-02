@@ -2,108 +2,129 @@
 <html lang="ar" dir="rtl">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
   <meta name="referrer" content="strict-origin-when-cross-origin">
   <title>خريطة السوق العربي</title>
   <style>
-    html,body,#map{width:100%;height:100%;margin:0;padding:0;background:#e8eaed}
-    body{overflow:hidden;font-family:system-ui,Tahoma,sans-serif}
-    #map{position:absolute;inset:0}
-    .map-error{position:absolute;z-index:1000;inset:0;display:flex;align-items:center;justify-content:center;padding:24px;text-align:center;background:#f4f5f6;color:#4b5563;font-weight:700;line-height:1.8}
-    .leaflet-control-attribution{font-size:10px!important}
+    *{box-sizing:border-box}
+    html,body,#map{width:100%;height:100%;margin:0;padding:0}
+    body{overflow:hidden;background:#e8eaed;font-family:system-ui,Tahoma,sans-serif}
+    #map{position:absolute;inset:0;overflow:hidden;touch-action:none;background:#e8eaed}
+    #tiles{position:absolute;inset:0;overflow:hidden}
+    .tile{position:absolute;width:256px;height:256px;max-width:none;user-select:none;-webkit-user-drag:none}
+    #overlay{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;overflow:visible}
+    .pin-shadow{filter:drop-shadow(0 2px 3px #0006)}
+    .controls{position:absolute;z-index:5;top:12px;left:12px;display:flex;flex-direction:column;gap:7px}
+    .controls button{width:40px;height:40px;border:1px solid #d1d5db;border-radius:11px;background:#fff;color:#202124;font-size:25px;font-weight:700;box-shadow:0 2px 8px #0002}
+    .hint{position:absolute;z-index:4;right:10px;top:12px;max-width:calc(100% - 68px);padding:7px 10px;border-radius:10px;background:#fffE;color:#374151;font-size:11px;font-weight:700;box-shadow:0 1px 5px #0002}
+    .attribution{position:absolute;z-index:4;bottom:4px;left:5px;padding:2px 5px;border-radius:4px;background:#ffffffd9;color:#333;font-size:10px}
+    .attribution a{color:#1769aa}
+    .error{position:absolute;z-index:10;inset:0;display:flex;align-items:center;justify-content:center;padding:24px;text-align:center;background:#f4f5f6;color:#4b5563;font-weight:700;line-height:1.8}
+    .error[hidden]{display:none}
   </style>
 </head>
 <body>
-  <div id="map" role="application" aria-label="خريطة OpenStreetMap"></div>
-  <div id="error" class="map-error" hidden>تعذر تحميل مكتبة الخريطة. ما زال بإمكانك اختيار المدينة وتأكيد الموقع.</div>
+  <div id="map" role="application" aria-label="خريطة تحديد منطقة البحث">
+    <div id="tiles"></div>
+    <svg id="overlay" aria-hidden="true">
+      <circle id="radiusCircle" fill="#1677ff" fill-opacity=".13" stroke="#1677ff" stroke-width="3"></circle>
+      <g id="pin" class="pin-shadow">
+        <path d="M0,-31 C-13,-31 -22,-21 -22,-9 C-22,7 0,28 0,28 C0,28 22,7 22,-9 C22,-21 13,-31 0,-31Z" fill="#e53935" stroke="#fff" stroke-width="3"></path>
+        <circle cx="0" cy="-10" r="7" fill="#fff"></circle>
+      </g>
+    </svg>
+    <div class="hint">حرّك الخريطة لتغيير مركز الدائرة • كبّر أو صغّر</div>
+    <div class="controls">
+      <button id="zoomIn" type="button" aria-label="تكبير">+</button>
+      <button id="zoomOut" type="button" aria-label="تصغير">−</button>
+    </div>
+    <div class="attribution">© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a></div>
+    <div id="error" class="error" hidden>تعذر تحميل مربعات الخريطة. تحقق من اتصال الإنترنت.</div>
+  </div>
   <script>
     (function(){
+      "use strict";
       const params=new URLSearchParams(location.search);
-      const lat=Number(params.get("lat"));
-      const lon=Number(params.get("lon"));
-      const radius=Math.max(1,Math.min(25,Number(params.get("radius"))||5))*1000;
+      let centerLat=Number(params.get("lat"));
+      let centerLon=Number(params.get("lon"));
+      const placeName=params.get("name")||"";
+      const radiusKm=Math.max(1,Math.min(50,Number(params.get("radius"))||5));
+      const map=document.getElementById("map");
+      const tiles=document.getElementById("tiles");
+      const overlay=document.getElementById("overlay");
+      const circle=document.getElementById("radiusCircle");
+      const pin=document.getElementById("pin");
       const error=document.getElementById("error");
-      let started=false;
-      let errorTimer=null;
-      let nativeApp=false;
-
-      try {
-        nativeApp = window.parent !== window &&
-          new URLSearchParams(window.parent.location.search).get("jandaliNativeApp") === "1";
-      } catch (_) {}
-
-      if(!Number.isFinite(lat)||!Number.isFinite(lon)||Math.abs(lat)>90||Math.abs(lon)>180){
-        error.hidden=false;
-        error.textContent="اختر مدينة من مربع البحث لعرض الخريطة.";
-        return;
+      let zoom=12,centerWorld=null,drag=null,renderToken=0;
+      const TILE=256,EARTH=6378137,MAX_LAT=85.05112878;
+      const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+      function valid(){return Number.isFinite(centerLat)&&Number.isFinite(centerLon)&&Math.abs(centerLat)<=90&&Math.abs(centerLon)<=180;}
+      function project(lat,lon,z){
+        const scale=TILE*Math.pow(2,z),s=Math.sin(clamp(lat,-MAX_LAT,MAX_LAT)*Math.PI/180);
+        return {x:(lon+180)/360*scale,y:(.5-Math.log((1+s)/(1-s))/(4*Math.PI))*scale};
       }
-
-      function startMap(){
-        if(started||!window.L) return;
-        started=true;
-        if(errorTimer) clearTimeout(errorTimer);
+      function unproject(x,y,z){
+        const scale=TILE*Math.pow(2,z),lon:xLon=(x/scale)*360-180;
+        const n=Math.PI-2*Math.PI*y/scale;
+        return {lat:180/Math.PI*Math.atan(Math.sinh(n)),lon:xLon};
+      }
+      function chooseZoom(){
+        const h=map.clientHeight||320,w=map.clientWidth||320;
+        const metresPerPixelAtZero=Math.cos(centerLat*Math.PI/180)*2*Math.PI*EARTH/TILE;
+        const fit=Math.min(w,h)*.34;
+        return clamp(Math.floor(Math.log2(Math.max(1,fit*metresPerPixelAtZero/(radiusKm*1000)))),3,17);
+      }
+      function tellParent(){
+        try{if(window.parent!==window)window.parent.postMessage({type:"jandali-map-center",name:placeName,lat:centerLat,lon:centerLon},"*");}catch(_){}
+      }
+      function draw(){
+        if(!valid()){error.hidden=false;return;}
         error.hidden=true;
-        const map=window.L.map("map",{zoomControl:true,scrollWheelZoom:true}).setView([lat,lon],12);
-        window.L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",{
-          maxZoom:19,
-          attribution:'© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a>'
-        }).addTo(map);
-        window.L.circleMarker([lat,lon],{
-          radius:7,color:"#ffffff",weight:3,fillColor:"#1677ff",fillOpacity:1
-        }).addTo(map);
-        const area=window.L.circle([lat,lon],{
-          radius:radius,color:"#1677ff",weight:3,fillColor:"#1677ff",fillOpacity:0.12
-        }).addTo(map);
-        map.fitBounds(area.getBounds(),{padding:[18,18],maxZoom:14});
-        setTimeout(()=>map.invalidateSize(true),250);
-        window.addEventListener("resize",()=>map.invalidateSize());
-      }
-
-      function loadBrowserLeaflet(){
-        if(window.L){startMap();return;}
-        const sources=[
-          "https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js",
-          "https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
-        ];
-        const cssSources=[
-          "https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css",
-          "https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
-        ];
-        const css=document.createElement("link");
-        css.rel="stylesheet";
-        css.href=cssSources[0];
-        css.onerror=()=>{css.onerror=null;css.href=cssSources[1];};
-        document.head.appendChild(css);
-        let index=0;
-        function attempt(){
-          if(window.L){startMap();return;}
-          if(index>=sources.length){error.hidden=false;return;}
-          const script=document.createElement("script");
-          script.src=sources[index++];
-          script.crossOrigin="anonymous";
-          script.onload=()=>window.L?startMap():attempt();
-          script.onerror=()=>{script.remove();attempt();};
-          document.head.appendChild(script);
-        }
-        attempt();
-      }
-
-      if(window.L){
-        startMap();
-      }else if(nativeApp){
-        // Android WebView receives the pinned Leaflet files from the APK.
-        // Never request the Leaflet CDN from the native app at runtime.
-        window.addEventListener("jandali-leaflet-ready",startMap,{once:true});
-        errorTimer=setTimeout(()=>{
-          if(!started){
-            error.hidden=false;
-            error.textContent="تعذر تشغيل مكتبة الخريطة المحلية داخل التطبيق.";
+        const w=map.clientWidth,h=map.clientHeight;
+        if(!centerWorld)centerWorld=project(centerLat,centerLon,zoom);
+        const left=centerWorld.x-w/2,top=centerWorld.y-h/2;
+        const z=zoom,scale=Math.pow(2,z),startX=Math.floor(left/TILE),endX=Math.floor((left+w)/TILE);
+        const startY=Math.floor(top/TILE),endY=Math.floor((top+h)/TILE);
+        const token=++renderToken;
+        tiles.replaceChildren();
+        let loaded=0,failed=0,total=0;
+        for(let ty=startY;ty<=endY;ty++){
+          if(ty<0||ty>=scale)continue;
+          for(let tx=startX;tx<=endX;tx++){
+            const wrapped=((tx%scale)+scale)%scale,img=document.createElement("img");
+            total++;img.className="tile";img.alt="";img.draggable=false;
+            img.style.left=(tx*TILE-left)+"px";img.style.top=(ty*TILE-top)+"px";
+            img.src="https://tile.openstreetmap.org/"+z+"/"+wrapped+"/"+ty+".png";
+            img.onload=()=>{if(token===renderToken)loaded++;};
+            img.onerror=()=>{if(token===renderToken){failed++;if(failed>=Math.min(3,total))error.hidden=false;}};
+            tiles.appendChild(img);
           }
-        },12000);
-      }else{
-        // Keep the public GitHub Pages map working in ordinary browsers.
-        loadBrowserLeaflet();
+        }
+        overlay.setAttribute("viewBox","0 0 "+w+" "+h);
+        const cx=w/2,cy=h/2;
+        const metresPerPixel=Math.cos(centerLat*Math.PI/180)*2*Math.PI*EARTH/(TILE*Math.pow(2,z));
+        const radiusPx=radiusKm*1000/Math.max(.01,metresPerPixel);
+        circle.setAttribute("cx",cx);circle.setAttribute("cy",cy);circle.setAttribute("r",Math.max(3,radiusPx));
+        pin.setAttribute("transform","translate("+cx+" "+(cy-3)+")");
       }
+      function updateCenterFromWorld(){const p=unproject(centerWorld.x,centerWorld.y,zoom);centerLat=clamp(p.lat,-85,85);centerLon=((p.lon+540)%360)-180;}
+      function changeZoom(delta){const old=zoom;zoom=clamp(zoom+delta,3,18);if(zoom===old)return;centerWorld=project(centerLat,centerLon,zoom);draw();}
+      document.getElementById("zoomIn").addEventListener("click",()=>changeZoom(1));
+      document.getElementById("zoomOut").addEventListener("click",()=>changeZoom(-1));
+      map.addEventListener("pointerdown",e=>{if(e.target.closest("button"))return;drag={x:e.clientX,y:e.clientY,world:{x:centerWorld.x,y:centerWorld.y},moved:false};map.setPointerCapture(e.pointerId);});
+      map.addEventListener("pointermove",e=>{
+        if(!drag)return;
+        const dx=e.clientX-drag.x,dy=e.clientY-drag.y;
+        if(Math.abs(dx)+Math.abs(dy)>2)drag.moved=true;
+        centerWorld={x:drag.world.x-dx,y:drag.world.y-dy};
+        updateCenterFromWorld();draw();
+      });
+      map.addEventListener("pointerup",()=>{if(!drag)return;const moved=drag.moved;drag=null;if(moved)tellParent();});
+      map.addEventListener("pointercancel",()=>{drag=null;});
+      map.addEventListener("wheel",e=>{e.preventDefault();changeZoom(e.deltaY<0?1:-1);},{passive:false});
+      if(!valid()){error.hidden=false;error.textContent="اختر مدينة أو استخدم موقعك لعرض الخريطة.";return;}
+      zoom=chooseZoom();centerWorld=project(centerLat,centerLon,zoom);draw();
+      window.addEventListener("resize",draw);
     })();
   </script>
 </body>
