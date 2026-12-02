@@ -118,11 +118,12 @@
         if(!drag)return;
         drag.dx=e.clientX-drag.x;drag.dy=e.clientY-drag.y;
         if(Math.abs(drag.dx)+Math.abs(drag.dy)>2)drag.moved=true;
-        tiles.style.transform="translate("+drag.dx+"px,"+drag.dy+"px)";
+        const panTransform="translate("+drag.dx+"px,"+drag.dy+"px)";
+        tiles.style.transform=panTransform;overlay.style.transform=panTransform;
       });
       map.addEventListener("pointerup",e=>{
         if(!drag)return;
-        const d=drag;drag=null;tiles.style.transform="";
+        const d=drag;drag=null;tiles.style.transform="";overlay.style.transform="";
         if(d.moved){centerWorld={x:d.world.x-d.dx,y:d.world.y-d.dy};updateViewCenterFromWorld();draw();}
         else {
           const rect=map.getBoundingClientRect();
@@ -133,7 +134,7 @@
           draw();tellParent();
         }
       });
-      map.addEventListener("pointercancel",()=>{drag=null;tiles.style.transform="";});
+      map.addEventListener("pointercancel",()=>{drag=null;tiles.style.transform="";overlay.style.transform="";});
       map.addEventListener("wheel",e=>{e.preventDefault();changeZoom(e.deltaY<0?1:-1);},{passive:false});
       let viewCenterLat=centerLat,viewCenterLon=centerLon;
       if(!valid()){error.hidden=false;error.textContent="اختر مدينة أو استخدم موقعك لعرض الخريطة.";return;}
