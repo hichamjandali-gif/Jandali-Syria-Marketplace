@@ -44,7 +44,7 @@ const TEST_ADS=[
  {id:"jandali-test-coffee-machine",categoryId:"kitchen",title:"TEST - مكنة قهوة",price:"77,777 ل.س (سعر تجريبي)",priceNum:77777,city:"دير الزور - القصور",district:"القصور",emoji:"☕",bg:"#FFFDE7",desc:"إعلان تجريبي للاختبار فقط، لا تتصل. ماكينة قهوة تجريبية.",date:"TEST",seller:"TEST",phone:"0999999999",isFree:false,localOwner:false,status:"active",cloud:false,test:true,imageSymbol:"☕",imageLabel:"مكنة قهوة",imageAccent:"#6D4C41"}
 ].map(ad=>({...ad,images:[testImage(ad.imageSymbol,ad.imageLabel,ad.bg,ad.imageAccent)]}));
 
-async function listings(){if(!db)throw Error("تعذر تحميل اتصال Supabase");const r=await db.from("market_listings").select("*").eq("status","active").order("created_at",{ascending:false}).limit(200);if(r.error)throw r.error;const area=getConfirmedSearchArea();return [...(r.data||[]).map(toUI),...TEST_ADS].filter(ad=>isInsideConfirmedArea(ad,area))}
+async function listings(){if(!db)throw Error("تعذر تحميل اتصال Supabase");const area=getConfirmedSearchArea();let query=db.from("market_listings").select("*").eq("status","active").order("created_at",{ascending:false});if(area){const latPad=area.radiusKm/111.045,cos=Math.max(0.01,Math.cos(area.lat*Math.PI/180)),lonPad=area.radiusKm/(111.045*cos);query=query.gte("lat",Math.max(-90,area.lat-latPad)).lte("lat",Math.min(90,area.lat+latPad)).gte("lng",Math.max(-180,area.lon-lonPad)).lte("lng",Math.min(180,area.lon+lonPad));}const r=await query.limit(1000);if(r.error)throw r.error;return [...(r.data||[]).map(toUI),...TEST_ADS].filter(ad=>isInsideConfirmedArea(ad,area))}
 async function publish(ad){
  if(!db)throw Error("تعذر تحميل اتصال Supabase");
  if(!user){authModal();throw Error("سجّل الدخول أولاً، ثم انشر إعلانك")}
