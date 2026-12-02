@@ -48,6 +48,8 @@ async function listings(){if(!db)throw Error("تعذر تحميل اتصال Sup
 async function publish(ad){
  if(!db)throw Error("تعذر تحميل اتصال Supabase");
  if(!user){authModal();throw Error("سجّل الدخول أولاً، ثم انشر إعلانك")}
+ const coords=listingCoordinates(ad);
+ if(!coords)throw Error("اختر المدينة من تحديد الموقع أولاً حتى نحفظ إحداثيات الإعلان ويظهر ضمن دائرة البحث.");
  const listingId=crypto.randomUUID(),urls=[],storagePaths=[];
  const photos=Array.isArray(ad.images)?ad.images:[];
  const uploadResults=new Array(photos.length);
@@ -80,8 +82,7 @@ async function publish(ad){
   if(storagePaths.length)await db.storage.from("market-photos").remove(storagePaths).catch(()=>{});
   throw failedUpload.error;
  }
- const coords=listingCoordinates(ad);
- const row={id:listingId,owner_id:user.id,title:ad.title,description:ad.desc||ad.title,category:ad.categoryId,city:ad.city,lat:coords?.lat??null,lng:coords?.lng??null,contact_phone:ad.phone||null,district:ad.district||null,price:ad.isFree?0:(ad.priceNum||null),currency:ad.price?.includes("$")?"USD":"SYP",photo_urls:urls};
+ const row={id:listingId,owner_id:user.id,title:ad.title,description:ad.desc||ad.title,category:ad.categoryId,city:ad.city,lat:coords.lat,lng:coords.lng,contact_phone:ad.phone||null,district:ad.district||null,price:ad.isFree?0:(ad.priceNum||null),currency:ad.price?.includes("$")?"USD":"SYP",photo_urls:urls};
  const saved=await db.from("market_listings").insert(row).select("id,photo_urls").single();
  if(saved.error){
   if(storagePaths.length)await db.storage.from("market-photos").remove(storagePaths).catch(()=>{});
