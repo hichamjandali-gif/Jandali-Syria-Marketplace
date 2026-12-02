@@ -102,13 +102,15 @@
         }
         overlay.setAttribute("viewBox","0 0 "+w+" "+h);
         const cx=w/2,cy=h/2;
+        const markerWorld=project(centerLat,centerLon,z);
+        const markerX=markerWorld.x-left,markerY=markerWorld.y-top;
         const metresPerPixel=Math.cos(centerLat*Math.PI/180)*2*Math.PI*EARTH/(TILE*Math.pow(2,z));
         const radiusPx=radiusKm*1000/Math.max(.01,metresPerPixel);
-        circle.setAttribute("cx",cx);circle.setAttribute("cy",cy);circle.setAttribute("r",Math.max(3,radiusPx));
-        pin.setAttribute("transform","translate("+cx+" "+(cy-3)+")");
+        circle.setAttribute("cx",markerX);circle.setAttribute("cy",markerY);circle.setAttribute("r",Math.max(3,radiusPx));
+        pin.setAttribute("transform","translate("+markerX+" "+(markerY-3)+")");
       }
-      function updateCenterFromWorld(){const p=unproject(centerWorld.x,centerWorld.y,zoom);centerLat=clamp(p.lat,-85,85);centerLon=((p.lon+540)%360)-180;}
-      function changeZoom(delta){const old=zoom;zoom=clamp(zoom+delta,3,18);if(zoom===old)return;centerWorld=project(centerLat,centerLon,zoom);draw();}
+      function updateViewCenterFromWorld(){const p=unproject(centerWorld.x,centerWorld.y,zoom);viewCenterLat=clamp(p.lat,-85,85);viewCenterLon=((p.lon+540)%360)-180;}
+      function changeZoom(delta){const old=zoom;zoom=clamp(zoom+delta,3,18);if(zoom===old)return;centerWorld=project(viewCenterLat,viewCenterLon,zoom);draw();}
       document.getElementById("zoomIn").addEventListener("click",()=>changeZoom(1));
       document.getElementById("zoomOut").addEventListener("click",()=>changeZoom(-1));
       map.addEventListener("pointerdown",e=>{if(e.target.closest("button"))return;drag={x:e.clientX,y:e.clientY,dx:0,dy:0,world:{x:centerWorld.x,y:centerWorld.y},moved:false};map.setPointerCapture(e.pointerId);});
@@ -118,15 +120,24 @@
         if(Math.abs(drag.dx)+Math.abs(drag.dy)>2)drag.moved=true;
         tiles.style.transform="translate("+drag.dx+"px,"+drag.dy+"px)";
       });
-      map.addEventListener("pointerup",()=>{
+      map.addEventListener("pointerup",e=>{
         if(!drag)return;
         const d=drag;drag=null;tiles.style.transform="";
-        if(d.moved){centerWorld={x:d.world.x-d.dx,y:d.world.y-d.dy};updateCenterFromWorld();draw();tellParent();}
+        if(d.moved){centerWorld={x:d.world.x-d.dx,y:d.world.y-d.dy};updateViewCenterFromWorld();draw();}
+        else {
+          const rect=map.getBoundingClientRect();
+          const worldX=centerWorld.x+(e.clientX-rect.left-map.clientWidth/2);
+          const worldY=centerWorld.y+(e.clientY-rect.top-map.clientHeight/2);
+          const selected=unproject(worldX,worldY,zoom);
+          centerLat=clamp(selected.lat,-85,85);centerLon=((selected.lon+540)%360)-180;
+          draw();tellParent();
+        }
       });
       map.addEventListener("pointercancel",()=>{drag=null;tiles.style.transform="";});
       map.addEventListener("wheel",e=>{e.preventDefault();changeZoom(e.deltaY<0?1:-1);},{passive:false});
+      let viewCenterLat=centerLat,viewCenterLon=centerLon;
       if(!valid()){error.hidden=false;error.textContent="اختر مدينة أو استخدم موقعك لعرض الخريطة.";return;}
-      zoom=chooseZoom();centerWorld=project(centerLat,centerLon,zoom);draw();
+      zoom=chooseZoom();centerWorld=project(viewCenterLat,viewCenterLon,zoom);draw();
       window.addEventListener("resize",draw);
     })();
   </script>
