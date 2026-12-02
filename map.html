@@ -64,7 +64,7 @@
         return {x:(lon+180)/360*scale,y:(.5-Math.log((1+s)/(1-s))/(4*Math.PI))*scale};
       }
       function unproject(x,y,z){
-        const scale=TILE*Math.pow(2,z),lon:xLon=(x/scale)*360-180;
+        const scale=TILE*Math.pow(2,z),xLon=(x/scale)*360-180;
         const n=Math.PI-2*Math.PI*y/scale;
         return {lat:180/Math.PI*Math.atan(Math.sinh(n)),lon:xLon};
       }
