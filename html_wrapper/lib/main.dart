@@ -119,13 +119,77 @@ class _MarketWebViewPageState extends State<MarketWebViewPage> {
 
   Future<String> _copyGalleryPhotoForWebView(XFile photo) async {
     final bytes = await photo.readAsBytes();
-    final directory = Directory('${Directory.systemTemp.path}/jandali_market_uploads');
+    final directory = Directory(Directory.systemTemp.path + '/jandali_market_uploads');
     await directory.create(recursive: true);
     final originalName = photo.name;
     final dot = originalName.lastIndexOf('.');
     final extension = dot >= 0 ? originalName.substring(dot) : '.jpg';
-    final safeExtension =
-        RegExp(r'^\.[a-zA-Z0-9]{1,8}
+    final safeExtension = RegExp(r'^\.[a-zA-Z0-9]{1,8}$').hasMatch(extension)
+        ? extension
+        : '.jpg';
+    final target = File(directory.path + '/market_' +
+        DateTime.now().microsecondsSinceEpoch.toString() + '_' +
+        _galleryCopyIndex.toString() + safeExtension);
+    _galleryCopyIndex++;
+    await target.writeAsBytes(bytes, flush: true);
+    return Uri.file(target.path).toString();
+  }
+
+  int _galleryCopyIndex = 0;
+
+  String _fileUri(XFile file) {
+    final path = file.path;
+    if (path.startsWith('content://') || path.startsWith('file://')) {
+      return path;
+    }
+    return Uri.file(path).toString();
+  }
+
+  Future<List<String>> _selectFiles(FileSelectorParams params) async {
+    try {
+      final accepts = params.acceptTypes.join(',').toLowerCase();
+      final acceptsImages =
+          accepts.isEmpty || accepts.contains('image/') || accepts.contains('*/*');
+      if (!acceptsImages || params.mode == FileSelectorMode.save) {
+        return <String>[];
+      }
+
+      if (params.isCaptureEnabled) {
+        final photo = await _picker.pickImage(
+          source: ImageSource.camera,
+          imageQuality: 80,
+          maxWidth: 1200,
+          maxHeight: 1200,
+        );
+        return photo == null ? <String>[] : <String>[_fileUri(photo)];
+      }
+
+      if (params.mode == FileSelectorMode.openMultiple) {
+        final photos = await _picker.pickMultiImage(
+          imageQuality: 80,
+          maxWidth: 1200,
+          maxHeight: 1200,
+        );
+        final uris = <String>[];
+        for (final photo in photos) {
+          uris.add(await _copyGalleryPhotoForWebView(photo));
+        }
+        return uris;
+      }
+
+      final photo = await _picker.pickImage(
+        source: ImageSource.gallery,
+        imageQuality: 80,
+        maxWidth: 1200,
+        maxHeight: 1200,
+      );
+      return photo == null
+          ? <String>[]
+          : <String>[await _copyGalleryPhotoForWebView(photo)];
+    } catch (_) {
+      return <String>[];
+    }
+  }
 
   Future<void> _goBack() async {
     final controller = _controller;
