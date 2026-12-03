@@ -2760,6 +2760,7 @@ window.jandaliPhoto=(()=>{
 let loading;
 const limit=(promise,ms,message)=>Promise.race([promise,new Promise((_,reject)=>setTimeout(()=>reject(new Error(message)),ms))]);
 const readHeader=async file=>new Uint8Array(await file.slice(0,64).arrayBuffer());
+const read=blob=>new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(new Error("تعذرت قراءة الصورة المضغوطة"));reader.readAsDataURL(blob)});
 const library=()=>{if(typeof window.heic2any==="function")return Promise.resolve(window.heic2any);if(!loading)loading=limit(new Promise((resolve,reject)=>{const script=document.createElement("script");script.src="https://cdn.jsdelivr.net/npm/heic2any@0.0.4/dist/heic2any.min.js";script.onload=()=>typeof window.heic2any==="function"?resolve(window.heic2any):reject(new Error("مكتبة HEIC غير متاحة"));script.onerror=()=>reject(new Error("تعذر تحميل مكتبة HEIC"));document.head.appendChild(script)}),15000,"انتهت مهلة تحميل مكتبة HEIC").catch(err=>{loading=null;throw err});return loading};
 const detectMime=(bytes,file)=>{
  const ascii=(from,count)=>Array.from(bytes.slice(from,from+count),b=>String.fromCharCode(b)).join("");
@@ -2831,7 +2832,7 @@ async function process(file){
   width=Math.max(1,Math.floor(width*0.85));height=Math.max(1,Math.floor(height*0.85));
  }
  if(!compressed||compressed.size>=2*1024*1024)throw new Error("تعذر ضغط الصورة إلى أقل من 2 ميغابايت");
- return URL.createObjectURL(compressed);
+ return await read(compressed);
 }
 return {process};
 })();
