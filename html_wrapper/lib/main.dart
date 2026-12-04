@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -39,6 +38,7 @@ class MarketWebViewPage extends StatefulWidget {
 
 class _MarketWebViewPageState extends State<MarketWebViewPage> {
   final ImagePicker _picker = ImagePicker();
+  static const MethodChannel _photoReader = MethodChannel('jandali/photo_reader');
   WebViewController? _controller;
   bool _loading = true;
   bool _failed = false;
@@ -117,26 +117,6 @@ class _MarketWebViewPageState extends State<MarketWebViewPage> {
     }
   }
 
-  Future<String> _copyGalleryPhotoForWebView(XFile photo) async {
-    final bytes = await photo.readAsBytes();
-    final directory = Directory(Directory.systemTemp.path + '/jandali_market_uploads');
-    await directory.create(recursive: true);
-    final originalName = photo.name;
-    final dot = originalName.lastIndexOf('.');
-    final extension = dot >= 0 ? originalName.substring(dot) : '.jpg';
-    final safeExtension = RegExp(r'^\.[a-zA-Z0-9]{1,8}$').hasMatch(extension)
-        ? extension
-        : '.jpg';
-    final target = File(directory.path + '/market_' +
-        DateTime.now().microsecondsSinceEpoch.toString() + '_' +
-        _galleryCopyIndex.toString() + safeExtension);
-    _galleryCopyIndex++;
-    await target.writeAsBytes(bytes, flush: true);
-    return Uri.file(target.path).toString();
-  }
-
-  int _galleryCopyIndex = 0;
-
   String _fileUri(XFile file) {
     final path = file.path;
     if (path.startsWith('content://') || path.startsWith('file://')) {
@@ -164,28 +144,13 @@ class _MarketWebViewPageState extends State<MarketWebViewPage> {
         return photo == null ? <String>[] : <String>[_fileUri(photo)];
       }
 
-      if (params.mode == FileSelectorMode.openMultiple) {
-        final photos = await _picker.pickMultiImage(
-          imageQuality: 80,
-          maxWidth: 1200,
-          maxHeight: 1200,
-        );
-        final uris = <String>[];
-        for (final photo in photos) {
-          uris.add(await _copyGalleryPhotoForWebView(photo));
-        }
-        return uris;
-      }
-
-      final photo = await _picker.pickImage(
-        source: ImageSource.gallery,
-        imageQuality: 80,
-        maxWidth: 1200,
-        maxHeight: 1200,
-      );
-      return photo == null
-          ? <String>[]
-          : <String>[await _copyGalleryPhotoForWebView(photo)];
+      // Use Android's document picker for both single and multiple gallery
+      // selections. It returns stable content:// URIs; native code copies each
+      // stream into app cache before WebView receives a file:// URI.
+      final selected = await _photoReader.invokeMethod<List<dynamic>>('pickPhotos');
+      return (selected ?? const <dynamic>[])
+          .whereType<String>()
+          .toList(growable: false);
     } catch (_) {
       return <String>[];
     }
