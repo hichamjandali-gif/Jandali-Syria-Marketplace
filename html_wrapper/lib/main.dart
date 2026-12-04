@@ -152,25 +152,14 @@ class _MarketWebViewPageState extends State<MarketWebViewPage> {
             : <String>[await _copyGalleryPhotoForWebView(photo)];
       }
 
-      if (params.mode == FileSelectorMode.openMultiple) {
-        final photos = await _picker.pickMultiImage();
-        final uris = <String>[];
-        for (final photo in photos) {
-          try {
-            uris.add(await _copyGalleryPhotoForWebView(photo));
-          } catch (error) {
-            debugPrint('Jandali gallery photo copy failed: $error');
-          }
-        }
-        return uris;
-      }
-
-      final photo = await _picker.pickImage(
-        source: ImageSource.gallery,
-      );
-      return photo == null
-          ? <String>[]
-          : <String>[await _copyGalleryPhotoForWebView(photo)];
+      // Use Android's ACTION_OPEN_DOCUMENT for gallery selection. On Android 13+
+      // ACTION_GET_CONTENT can be intercepted by Photo Picker and return proxy
+      // content:// URIs whose metadata changes between reads in WebView.
+      // ACTION_OPEN_DOCUMENT returns stable DocumentsProvider URIs instead.
+      final selected = await _photoReader.invokeMethod<List<dynamic>>('pickPhotos');
+      return (selected ?? const <dynamic>[])
+          .whereType<String>()
+          .toList(growable: false);
     } catch (error) {
       debugPrint('Jandali file selection failed: $error');
       return <String>[];
