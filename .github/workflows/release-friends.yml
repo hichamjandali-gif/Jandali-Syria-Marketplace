@@ -220,6 +220,8 @@ jobs:
           import android.app.Activity
           import android.content.Intent
           import android.net.Uri
+          import android.os.Build
+          import android.provider.MediaStore
           import android.provider.OpenableColumns
           import android.webkit.MimeTypeMap
           import io.flutter.embedding.android.FlutterActivity
@@ -229,8 +231,9 @@ jobs:
 
           class MainActivity : FlutterActivity() {
               private val channelName = "jandali/photo_reader"
-              private val requestOpenPhotos = 7412
+              private val requestPhotos = 7412
               private var pendingPhotoResult: MethodChannel.Result? = null
+              private var usingDocumentPicker = false
 
               override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
                   super.configureFlutterEngine(flutterEngine)
@@ -248,16 +251,31 @@ jobs:
                       result.error("PICKER_BUSY", "A photo selection is already in progress", null)
                       return
                   }
-                  val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-                      addCategory(Intent.CATEGORY_OPENABLE)
-                      type = "image/*"
-                      putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
-                      addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                      addFlags(Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+                  val photoPickerIntent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                      Intent(MediaStore.ACTION_PICK_IMAGES).apply {
+                          type = "image/*"
+                          putExtra(MediaStore.EXTRA_PICK_IMAGES_MAX, 8)
+                          addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                      }
+                  } else null
+
+                  val intent = if (photoPickerIntent != null &&
+                      photoPickerIntent.resolveActivity(packageManager) != null) {
+                      usingDocumentPicker = false
+                      photoPickerIntent
+                  } else {
+                      usingDocumentPicker = true
+                      Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                          addCategory(Intent.CATEGORY_OPENABLE)
+                          type = "image/*"
+                          putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+                          addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                          addFlags(Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+                      }
                   }
                   pendingPhotoResult = result
                   try {
-                      startActivityForResult(intent, requestOpenPhotos)
+                      startActivityForResult(intent, requestPhotos)
                   } catch (error: Exception) {
                       pendingPhotoResult = null
                       result.error("PICKER_LAUNCH_FAILED", error.message, null)
@@ -266,7 +284,7 @@ jobs:
 
               override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
                   super.onActivityResult(requestCode, resultCode, data)
-                  if (requestCode != requestOpenPhotos) return
+                  if (requestCode != requestPhotos) return
                   val result = pendingPhotoResult
                   pendingPhotoResult = null
                   if (result == null) return
@@ -274,30 +292,29 @@ jobs:
                       result.success(emptyList<String>())
                       return
                   }
-
                   val selected = mutableListOf<Uri>()
-                  val clip = data.clipData
-                  if (clip != null) {
+                  data.clipData?.let { clip ->
                       for (index in 0 until clip.itemCount) {
                           clip.getItemAt(index).uri?.let { selected.add(it) }
                       }
-                  } else {
-                      data.data?.let { selected.add(it) }
                   }
+                  data.data?.let { if (!selected.contains(it)) selected.add(it) }
 
                   Thread {
                       val copied = mutableListOf<String>()
                       val errors = mutableListOf<String>()
-                      for (uri in selected.distinct()) {
+                      for (uri in selected.distinct().take(8)) {
                           try {
-                              try {
-                                  contentResolver.takePersistableUriPermission(
-                                      uri, Intent.FLAG_GRANT_READ_URI_PERMISSION
-                                  )
-                              } catch (_: SecurityException) {
-                                  // Some providers grant temporary read access only.
-                              } catch (_: IllegalArgumentException) {
-                                  // Provider does not support persistable permissions.
+                              if (usingDocumentPicker) {
+                                  try {
+                                      contentResolver.takePersistableUriPermission(
+                                          uri, Intent.FLAG_GRANT_READ_URI_PERMISSION
+                                      )
+                                  } catch (_: SecurityException) {
+                                      // Some providers grant temporary read access only.
+                                  } catch (_: IllegalArgumentException) {
+                                      // Provider does not support persistable permissions.
+                                  }
                               }
                               copied.add(copyToCache(uri))
                           } catch (error: Exception) {
@@ -332,14 +349,13 @@ jobs:
                   val extension = suppliedExtension
                       ?: MimeTypeMap.getSingleton().getExtensionFromMimeType(mime)
                       ?: "jpg"
-
                   val directory = File(cacheDir, "jandali_market_uploads")
                   if (!directory.exists() && !directory.mkdirs()) {
                       throw IllegalStateException("Cannot create image cache directory")
                   }
                   val target = File(
                       directory,
-                      "market_${System.currentTimeMillis()}_${System.nanoTime()}.$extension"
+                      "market_\${System.currentTimeMillis()}_\${System.nanoTime()}.$extension"
                   )
                   val input = resolver.openInputStream(uri)
                       ?: throw IllegalStateException("Android did not provide an image stream")
