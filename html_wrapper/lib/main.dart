@@ -39,6 +39,7 @@ class MarketWebViewPage extends StatefulWidget {
 
 class _MarketWebViewPageState extends State<MarketWebViewPage> {
   final ImagePicker _picker = ImagePicker();
+  static const MethodChannel _photoReader = MethodChannel('jandali/photo_reader');
   WebViewController? _controller;
   bool _loading = true;
   bool _failed = false;
@@ -118,31 +119,20 @@ class _MarketWebViewPageState extends State<MarketWebViewPage> {
   }
 
   Future<String> _copyGalleryPhotoForWebView(XFile photo) async {
-    final bytes = await photo.readAsBytes();
-    final directory = Directory(Directory.systemTemp.path + '/jandali_market_uploads');
-    await directory.create(recursive: true);
-    final originalName = photo.name;
-    final dot = originalName.lastIndexOf('.');
-    final extension = dot >= 0 ? originalName.substring(dot) : '.jpg';
-    final safeExtension = RegExp(r'^\.[a-zA-Z0-9]{1,8}$').hasMatch(extension)
-        ? extension
-        : '.jpg';
-    final target = File(directory.path + '/market_' +
-        DateTime.now().microsecondsSinceEpoch.toString() + '_' +
-        _galleryCopyIndex.toString() + safeExtension);
-    _galleryCopyIndex++;
-    await target.writeAsBytes(bytes, flush: true);
-    return Uri.file(target.path).toString();
-  }
-
-  int _galleryCopyIndex = 0;
-
-  String _fileUri(XFile file) {
-    final path = file.path;
-    if (path.startsWith('content://') || path.startsWith('file://')) {
-      return path;
+    // Read the selected content:// URI natively through Android ContentResolver.
+    // This avoids relying on a temporary browser/plugin file reference that may
+    // lose access while WebView is opening the selected image.
+    final copiedUri = await _photoReader.invokeMethod<String>(
+      'copyPhotoToCache',
+      <String, String>{
+        'uri': photo.path,
+        'name': photo.name,
+      },
+    );
+    if (copiedUri == null || !copiedUri.startsWith('file://')) {
+      throw StateError('Android did not return a readable local photo file');
     }
-    return Uri.file(path).toString();
+    return copiedUri;
   }
 
   Future<List<String>> _selectFiles(FileSelectorParams params) async {
@@ -158,7 +148,9 @@ class _MarketWebViewPageState extends State<MarketWebViewPage> {
         final photo = await _picker.pickImage(
           source: ImageSource.camera,
         );
-        return photo == null ? <String>[] : <String>[_fileUri(photo)];
+        return photo == null
+            ? <String>[]
+            : <String>[await _copyGalleryPhotoForWebView(photo)];
       }
 
       if (params.mode == FileSelectorMode.openMultiple) {
