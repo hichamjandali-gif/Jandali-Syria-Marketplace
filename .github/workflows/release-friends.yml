@@ -82,7 +82,9 @@ jobs:
           cat > "$MAIN_ACTIVITY" <<'KOTLIN'
           package com.jandali.arabmarket
 
+          import android.content.Intent
           import android.net.Uri
+          import android.provider.OpenableColumns
           import android.webkit.MimeTypeMap
           import io.flutter.embedding.android.FlutterActivity
           import io.flutter.embedding.engine.FlutterEngine
@@ -91,75 +93,166 @@ jobs:
           import java.io.FileOutputStream
 
           class MainActivity : FlutterActivity() {
+              private var pendingPhotoPickerResult: MethodChannel.Result? = null
+
               override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
                   super.configureFlutterEngine(flutterEngine)
                   MethodChannel(
                       flutterEngine.dartExecutor.binaryMessenger,
                       "jandali/photo_reader"
                   ).setMethodCallHandler { call, result ->
-                      if (call.method != "copyPhotoToCache") {
-                          result.notImplemented()
-                          return@setMethodCallHandler
-                      }
-
-                      val source = call.argument<String>("uri")
-                      val originalName = call.argument<String>("name") ?: "photo"
-                      if (source.isNullOrBlank()) {
-                          result.error("PHOTO_URI_MISSING", "Selected photo URI is empty", null)
-                          return@setMethodCallHandler
-                      }
-
-                      try {
-                          val sourceUri = Uri.parse(source)
-                          val input = when (sourceUri.scheme?.lowercase()) {
-                              "content", "file", "android.resource" ->
-                                  contentResolver.openInputStream(sourceUri)
-                              else -> File(source).inputStream()
-                          } ?: throw IllegalStateException("Android could not open selected photo URI")
-
-                          val mimeType = contentResolver.getType(sourceUri)
-                          val suppliedExtension = originalName.substringAfterLast('.', "")
-                              .lowercase()
-                          val validExtension = Regex("^[a-z0-9]{1,8}$")
-                              .matches(suppliedExtension)
-                          val mimeExtension = MimeTypeMap.getSingleton()
-                              .getExtensionFromMimeType(mimeType)
-                              ?.lowercase()
-                          val extension = when {
-                              validExtension -> suppliedExtension
-                              !mimeExtension.isNullOrBlank() &&
-                                  Regex("^[a-z0-9]{1,8}$").matches(mimeExtension) -> mimeExtension
-                              else -> "jpg"
+                      when (call.method) {
+                          "pickPhotos" -> {
+                              if (pendingPhotoPickerResult != null) {
+                                  result.error("PHOTO_PICK_BUSY", "A photo selection is already open", null)
+                                  return@setMethodCallHandler
+                              }
+                              val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                                  addCategory(Intent.CATEGORY_OPENABLE)
+                                  type = "image/*"
+                                  putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+                                  addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                  addFlags(Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+                              }
+                              pendingPhotoPickerResult = result
+                              try {
+                                  startActivityForResult(intent, REQUEST_OPEN_PHOTOS)
+                              } catch (error: Exception) {
+                                  pendingPhotoPickerResult = null
+                                  result.error(
+                                      "PHOTO_PICKER_LAUNCH_FAILED",
+                                      error.message ?: error.javaClass.simpleName,
+                                      null
+                                  )
+                              }
                           }
-
-                          val directory = File(cacheDir, "jandali_market_uploads")
-                          if (!directory.exists() && !directory.mkdirs()) {
-                              throw IllegalStateException("Could not create temporary photo directory")
+                          "copyPhotoToCache" -> {
+                              val source = call.argument<String>("uri")
+                              val name = call.argument<String>("name")
+                              if (source.isNullOrBlank()) {
+                                  result.error("PHOTO_URI_MISSING", "Selected photo URI is empty", null)
+                              } else {
+                                  try {
+                                      result.success(copyPhotoToCache(Uri.parse(source), name))
+                                  } catch (error: Exception) {
+                                      result.error(
+                                          "PHOTO_COPY_FAILED",
+                                          error.message ?: error.javaClass.simpleName,
+                                          null
+                                      )
+                                  }
+                              }
                           }
-                          val target = File(
-                              directory,
-                              "market_${System.currentTimeMillis()}_${System.nanoTime()}.$extension"
-                          )
-                          input.use { stream ->
-                              FileOutputStream(target).use { output -> stream.copyTo(output) }
-                          }
-                          if (!target.isFile || target.length() == 0L) {
-                              target.delete()
-                              throw IllegalStateException("Selected photo was empty")
-                          }
-                          result.success(Uri.fromFile(target).toString())
-                      } catch (error: Exception) {
-                          result.error(
-                              "PHOTO_COPY_FAILED",
-                              error.message ?: error.javaClass.simpleName,
-                              null
-                          )
+                          else -> result.notImplemented()
                       }
                   }
               }
+
+              @Deprecated("Deprecated in Android, retained for FlutterActivity result compatibility")
+              override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+                  if (requestCode == REQUEST_OPEN_PHOTOS) {
+                      val callback = pendingPhotoPickerResult
+                      pendingPhotoPickerResult = null
+                      if (callback != null) {
+                          if (resultCode != RESULT_OK || data == null) {
+                              callback.success(emptyList<String>())
+                          } else {
+                              val selectedUris = mutableListOf<Uri>()
+                              val clip = data.clipData
+                              if (clip != null) {
+                                  for (index in 0 until clip.itemCount) {
+                                      clip.getItemAt(index).uri?.let { selectedUris.add(it) }
+                                  }
+                              } else {
+                                  data.data?.let { selectedUris.add(it) }
+                              }
+
+                              val copiedFiles = mutableListOf<String>()
+                              val failures = mutableListOf<String>()
+                              val permissionFlags = data.flags and (
+                                  Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                                      Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                                  )
+                              for (uri in selectedUris.distinct()) {
+                                  try {
+                                      if (permissionFlags != 0) {
+                                          try {
+                                              contentResolver.takePersistableUriPermission(uri, permissionFlags)
+                                          } catch (_: SecurityException) {
+                                              // Some providers grant temporary read access only.
+                                              // Copy immediately while the returned grant is active.
+                                          }
+                                      }
+                                      copiedFiles.add(copyPhotoToCache(uri, null))
+                                  } catch (error: Exception) {
+                                      failures.add("${uri}: ${error.message ?: error.javaClass.simpleName}")
+                                  }
+                              }
+                              if (copiedFiles.isEmpty() && failures.isNotEmpty()) {
+                                  callback.error("PHOTO_COPY_FAILED", failures.joinToString("; "), null)
+                              } else {
+                                  callback.success(copiedFiles)
+                              }
+                          }
+                      }
+                  }
+                  super.onActivityResult(requestCode, resultCode, data)
+              }
+
+              private fun copyPhotoToCache(uri: Uri, suppliedName: String?): String {
+                  val displayName = suppliedName ?: run {
+                      contentResolver.query(
+                          uri,
+                          arrayOf(OpenableColumns.DISPLAY_NAME),
+                          null,
+                          null,
+                          null
+                      )?.use { cursor ->
+                          if (cursor.moveToFirst()) cursor.getString(0) else null
+                      }
+                  } ?: "photo"
+
+                  val mimeType = if (uri.scheme == "file") null else contentResolver.getType(uri)
+                  val suppliedExtension = displayName.substringAfterLast('.', "").lowercase()
+                  val mimeExtension = MimeTypeMap.getSingleton()
+                      .getExtensionFromMimeType(mimeType)
+                      ?.lowercase()
+                  val extension = when {
+                      Regex("^[a-z0-9]{1,8}$").matches(suppliedExtension) -> suppliedExtension
+                      !mimeExtension.isNullOrBlank() &&
+                          Regex("^[a-z0-9]{1,8}$").matches(mimeExtension) -> mimeExtension
+                      else -> "jpg"
+                  }
+
+                  val input = when (uri.scheme?.lowercase()) {
+                      "content", "file", "android.resource" ->
+                          contentResolver.openInputStream(uri)
+                      else -> File(uri.path ?: uri.toString()).inputStream()
+                  } ?: throw IllegalStateException("Android could not open selected photo URI")
+
+                  val directory = File(cacheDir, "jandali_market_uploads")
+                  if (!directory.exists() && !directory.mkdirs()) {
+                      throw IllegalStateException("Could not create temporary photo directory")
+                  }
+                  val target = File(
+                      directory,
+                      "market_${System.currentTimeMillis()}_${System.nanoTime()}.$extension"
+                  )
+                  input.use { stream ->
+                      FileOutputStream(target).use { output -> stream.copyTo(output) }
+                  }
+                  if (!target.isFile || target.length() == 0L) {
+                      target.delete()
+                      throw IllegalStateException("Selected photo was empty")
+                  }
+                  return Uri.fromFile(target).toString()
+              }
+
+              companion object {
+                  private const val REQUEST_OPEN_PHOTOS = 49172
+              }
           }
-          KOTLIN
-          grep -Fq "package com.jandali.arabmarket" "$MAIN_ACTIVITY" || exit 1
+          KOTLIN          grep -Fq "package com.jandali.arabmarket" "$MAIN_ACTIVITY" || exit 1
           mkdir -p android/app/src/main/res/drawable
           cat > android/app/src/main/res/drawable/market_launcher.xml <<'XML'
           <vector xmlns:android="http://schemas.android.com/apk/res/android"
@@ -276,8 +369,10 @@ jobs:
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        env:
+          BUILD_FORMAT: ${{ inputs.format || 'apk' }}
         run: |
-          if [ "${{ inputs.format }}" = "aab" ]; then
+          if [ "$BUILD_FORMAT" = "aab" ]; then
             flutter build appbundle --release \
               --build-name=1.0.0 \
               --build-number=${{ github.run_number }}
@@ -292,7 +387,7 @@ jobs:
       - name: Upload signed build as test artifact only (no Release)
         uses: actions/upload-artifact@v4
         with:
-          name: arab-market-${{ inputs.format }}-test
-          path: arab-market.${{ inputs.format }}
+          name: arab-market-${{ inputs.format || 'apk' }}-test
+          path: arab-market.${{ inputs.format || 'apk' }}
           if-no-files-found: error
           retention-days: 14
