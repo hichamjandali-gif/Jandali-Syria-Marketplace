@@ -117,21 +117,12 @@ class _MarketWebViewPageState extends State<MarketWebViewPage> {
     }
   }
 
-  Future<String> _copyGalleryPhotoForWebView(XFile photo) async {
-    // Read the selected content:// URI natively through Android ContentResolver.
-    // This avoids relying on a temporary browser/plugin file reference that may
-    // lose access while WebView is opening the selected image.
-    final copiedUri = await _photoReader.invokeMethod<String>(
-      'copyPhotoToCache',
-      <String, String>{
-        'uri': photo.path,
-        'name': photo.name,
-      },
-    );
-    if (copiedUri == null || !copiedUri.startsWith('file://')) {
-      throw StateError('Android did not return a readable local photo file');
+  String _fileUri(XFile file) {
+    final path = file.path;
+    if (path.startsWith('content://') || path.startsWith('file://')) {
+      return path;
     }
-    return copiedUri;
+    return Uri.file(path).toString();
   }
 
   Future<List<String>> _selectFiles(FileSelectorParams params) async {
@@ -146,22 +137,21 @@ class _MarketWebViewPageState extends State<MarketWebViewPage> {
       if (params.isCaptureEnabled) {
         final photo = await _picker.pickImage(
           source: ImageSource.camera,
+          imageQuality: 80,
+          maxWidth: 1200,
+          maxHeight: 1200,
         );
-        return photo == null
-            ? <String>[]
-            : <String>[await _copyGalleryPhotoForWebView(photo)];
+        return photo == null ? <String>[] : <String>[_fileUri(photo)];
       }
 
-      // Use Android's ACTION_OPEN_DOCUMENT for gallery selection. On Android 13+
-      // ACTION_GET_CONTENT can be intercepted by Photo Picker and return proxy
-      // content:// URIs whose metadata changes between reads in WebView.
-      // ACTION_OPEN_DOCUMENT returns stable DocumentsProvider URIs instead.
+      // Use Android's document picker for both single and multiple gallery
+      // selections. It returns stable content:// URIs; native code copies each
+      // stream into app cache before WebView receives a file:// URI.
       final selected = await _photoReader.invokeMethod<List<dynamic>>('pickPhotos');
       return (selected ?? const <dynamic>[])
           .whereType<String>()
           .toList(growable: false);
-    } catch (error) {
-      debugPrint('Jandali file selection failed: $error');
+    } catch (_) {
       return <String>[];
     }
   }
