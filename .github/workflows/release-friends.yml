@@ -252,7 +252,8 @@ jobs:
                   private const val REQUEST_OPEN_PHOTOS = 49172
               }
           }
-          KOTLIN          grep -Fq "package com.jandali.arabmarket" "$MAIN_ACTIVITY" || exit 1
+          KOTLIN
+          grep -Fq "package com.jandali.arabmarket" "$MAIN_ACTIVITY" || exit 1
           mkdir -p android/app/src/main/res/drawable
           cat > android/app/src/main/res/drawable/market_launcher.xml <<'XML'
           <vector xmlns:android="http://schemas.android.com/apk/res/android"
