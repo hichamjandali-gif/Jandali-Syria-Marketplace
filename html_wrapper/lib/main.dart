@@ -157,36 +157,31 @@ class _MarketWebViewPageState extends State<MarketWebViewPage> {
       if (params.isCaptureEnabled) {
         final photo = await _picker.pickImage(
           source: ImageSource.camera,
-          imageQuality: 80,
-          maxWidth: 1200,
-          maxHeight: 1200,
         );
         return photo == null ? <String>[] : <String>[_fileUri(photo)];
       }
 
       if (params.mode == FileSelectorMode.openMultiple) {
-        final photos = await _picker.pickMultiImage(
-          imageQuality: 80,
-          maxWidth: 1200,
-          maxHeight: 1200,
-        );
+        final photos = await _picker.pickMultiImage();
         final uris = <String>[];
         for (final photo in photos) {
-          uris.add(await _copyGalleryPhotoForWebView(photo));
+          try {
+            uris.add(await _copyGalleryPhotoForWebView(photo));
+          } catch (error) {
+            debugPrint('Jandali gallery photo copy failed: $error');
+          }
         }
         return uris;
       }
 
       final photo = await _picker.pickImage(
         source: ImageSource.gallery,
-        imageQuality: 80,
-        maxWidth: 1200,
-        maxHeight: 1200,
       );
       return photo == null
           ? <String>[]
           : <String>[await _copyGalleryPhotoForWebView(photo)];
-    } catch (_) {
+    } catch (error) {
+      debugPrint('Jandali file selection failed: $error');
       return <String>[];
     }
   }
