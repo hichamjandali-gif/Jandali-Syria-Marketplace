@@ -110,6 +110,7 @@
         pin.setAttribute("transform","translate("+markerX+" "+(markerY-3)+")");
       }
       function updateViewCenterFromWorld(){const p=unproject(centerWorld.x,centerWorld.y,zoom);viewCenterLat=clamp(p.lat,-85,85);viewCenterLon=((p.lon+540)%360)-180;}
+      function commitViewCenter(){centerLat=clamp(viewCenterLat,-85,85);centerLon=((viewCenterLon+540)%360)-180;}
       function changeZoom(delta){const old=zoom;zoom=clamp(zoom+delta,3,18);if(zoom===old)return;centerWorld=project(viewCenterLat,viewCenterLon,zoom);draw();}
       document.getElementById("zoomIn").addEventListener("click",()=>changeZoom(1));
       document.getElementById("zoomOut").addEventListener("click",()=>changeZoom(-1));
@@ -124,7 +125,7 @@
       map.addEventListener("pointerup",e=>{
         if(!drag)return;
         const d=drag;drag=null;tiles.style.transform="";overlay.style.transform="";
-        if(d.moved){centerWorld={x:d.world.x-d.dx,y:d.world.y-d.dy};updateViewCenterFromWorld();draw();}
+        if(d.moved){centerWorld={x:d.world.x-d.dx,y:d.world.y-d.dy};updateViewCenterFromWorld();commitViewCenter();draw();tellParent();}
         else {
           const rect=map.getBoundingClientRect();
           const worldX=centerWorld.x+(e.clientX-rect.left-map.clientWidth/2);
