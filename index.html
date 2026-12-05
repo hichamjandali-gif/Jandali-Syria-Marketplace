@@ -2917,7 +2917,7 @@ Error generating stack: `+u.message+`
     makeButton('إرسال عبر واتساب', '#25D366', '#fff', function () {
       var msg = getMessage(); if (msg === null) return;
       var number = whatsappPhone();
-      var url = 'https://wa.me/' + number + '?text=' + encodeURIComponent(msg);
+      var url = 'whatsapp://send?phone=' + number + '&text=' + encodeURIComponent(msg);
       window.location.href = url;
     });
     makeButton('إرسال SMS', '#222', '#fff', function () {
