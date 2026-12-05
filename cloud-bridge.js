@@ -4,7 +4,7 @@
 const URL="https://xhyobwcaljmoakyvjajb.supabase.co", KEY="sb_publishable_ck3rZzTMrKcdfMSKRj-N_w_Ij_oOHJP";
 const db=window.supabase&&window.supabase.createClient(URL,KEY,{auth:{persistSession:true,autoRefreshToken:true}});
 const safe=x=>String(x??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-let user=null,change=()=>{},panel=null,activeChatChannel=null;
+let user=null,change=()=>{},panel=null;
 const notify=s=>{const el=document.getElementById("market-notice");if(el){el.textContent=s;el.style.display="block";}else alert(s)};
 const error=e=>{
  const message=e?.message||String(e||"تعذر إتمام العملية");
@@ -13,7 +13,7 @@ const error=e=>{
  const details=e?.details||e?.hint||"";
  notify("⚠️ "+message+(code?"\nرمز الخطأ: "+code:"")+(status?"\nHTTP: "+status:"")+(details?"\nتفاصيل: "+details:""));
 };
-function modal(html){if(activeChatChannel&&db){db.removeChannel(activeChatChannel).catch(()=>{});activeChatChannel=null;}document.getElementById("market-modal")?.remove();const el=document.createElement("div");el.id="market-modal";el.setAttribute("dir","rtl");el.innerHTML='<div class="market-panel"><button class="market-close" type="button" aria-label="إغلاق">✕</button><div id="market-notice" role="status" style="display:none"></div>'+html+'</div>';document.body.appendChild(el);const close=()=>{if(activeChatChannel&&db){db.removeChannel(activeChatChannel).catch(()=>{});activeChatChannel=null;}el.remove()};el.querySelector(".market-close").onclick=close;el.onclick=e=>{if(e.target===el)close()};panel=el;return el}
+function modal(html){document.getElementById("market-modal")?.remove();const el=document.createElement("div");el.id="market-modal";el.setAttribute("dir","rtl");el.innerHTML='<div class="market-panel"><button class="market-close" type="button" aria-label="إغلاق">✕</button><div id="market-notice" role="status" style="display:none"></div>'+html+'</div>';document.body.appendChild(el);el.querySelector(".market-close").onclick=()=>el.remove();el.onclick=e=>{if(e.target===el)el.remove()};panel=el;return el}
 const styles=document.createElement("style");styles.textContent='#market-modal{position:fixed;inset:0;z-index:99999;background:#0009;display:flex;align-items:center;justify-content:center;padding:12px;box-sizing:border-box;font-family:system-ui,Tahoma}#market-modal .market-panel{background:#fff;color:#222;border-radius:22px;width:min(100%,520px);max-height:90vh;overflow:auto;padding:20px;box-sizing:border-box;box-shadow:0 12px 40px #0004}#market-modal h2{font-weight:900;font-size:21px;margin:10px 0}#market-modal input,#market-modal textarea{display:block;width:100%;box-sizing:border-box;border:1px solid #bbb;border-radius:12px;padding:12px;margin:8px 0;font-size:16px}#market-modal .market-password-wrap{position:relative;width:100%}#market-modal .market-password-wrap input{padding-left:52px}#market-modal .market-password-wrap .market-password-toggle{position:absolute;left:8px;top:50%;transform:translateY(-50%);margin:0;padding:5px 8px;border:0;background:transparent;color:#333;font-size:19px;line-height:1;cursor:pointer}#market-modal .market-forgot-link{display:block;width:fit-content;margin:5px 0 12px auto;padding:2px 0;border:0;background:transparent;color:#1769aa;text-decoration:underline;font-size:15px;font-weight:700;cursor:pointer}#market-modal button{border:1px solid #ddd;border-radius:12px;padding:10px 14px;margin:4px;background:#f5f5f5;color:#222}#market-modal button.primary{background:#42a750;color:white;border:0}#market-modal .market-close{float:left}#market-notice{padding:10px;background:#fff4d4;border-radius:9px;white-space:pre-wrap}#market-modal .item{padding:12px;border:1px solid #ddd;border-radius:12px;margin:10px 0}#market-modal img{width:90px;height:80px;object-fit:cover;border-radius:9px}';document.head.appendChild(styles);
 async function requireLogin(){if(user)return true;if(!db){modal('<h2>تعذر الاتصال بخدمة الحساب</h2><p>لم يتم تحميل خدمة تسجيل الدخول. تحقق من اتصال الإنترنت ثم أعد فتح التطبيق.</p>');return false}try{const result=await db.auth.getSession();if(!result.error&&result.data?.session?.user){user=result.data.session.user;return true}}catch(_){}authModal();return false}
 function passwordRecoveryRequestModal(prefillEmail=""){const el=modal('<h2>استعادة كلمة المرور</h2><p>اكتب إيميلك لنرسل إليك رابط إعادة تعيين كلمة المرور.</p><form id="market-recovery-request"><input name="email" type="email" autocomplete="email" placeholder="اكتب إيميلك" required><button class="primary" type="submit">أرسل رابط إعادة تعيين</button></form>');const input=el.querySelector('input[name="email"]');input.value=prefillEmail;el.querySelector("form").onsubmit=async e=>{e.preventDefault();const btn=e.submitter,email=input.value.trim();if(!email)return;btn.disabled=true;try{const redirectTo=window.location.origin+window.location.pathname;const r=await db.auth.resetPasswordForEmail(email,{redirectTo});if(r.error)throw r.error;notify("تم إرسال طلب إعادة التعيين إلى Supabase. افحص بريدك الوارد ومجلد الرسائل غير المرغوبة.");}catch(err){error(err)}finally{btn.disabled=false}}}
@@ -46,25 +46,7 @@ const TEST_ADS=[
  {id:"jandali-test-coffee-machine",categoryId:"kitchen",title:"TEST - مكنة قهوة",price:"77,777 ل.س (سعر تجريبي)",priceNum:77777,city:"دير الزور - القصور",district:"القصور",emoji:"☕",bg:"#FFFDE7",desc:"إعلان تجريبي للاختبار فقط، لا تتصل. ماكينة قهوة تجريبية.",date:"TEST",seller:"TEST",phone:"0999999999",isFree:false,localOwner:false,status:"active",cloud:false,test:true,imageSymbol:"☕",imageLabel:"مكنة قهوة",imageAccent:"#6D4C41"}
 ].map(ad=>({...ad,images:[testImage(ad.imageSymbol,ad.imageLabel,ad.bg,ad.imageAccent)]}));
 
-async function listings(){
- if(!db)throw Error("تعذر تحميل اتصال Supabase");
- const area=getConfirmedSearchArea(),rows=[],pageSize=500;
- for(let from=0;;from+=pageSize){
-  let query=db.from("market_listings").select("*").eq("status","active")
-   .order("created_at",{ascending:false}).order("id",{ascending:false});
-  if(area){
-   const latPad=area.radiusKm/111.045,cos=Math.max(0.01,Math.cos(area.lat*Math.PI/180)),lonPad=area.radiusKm/(111.045*cos);
-   query=query.gte("lat",Math.max(-90,area.lat-latPad)).lte("lat",Math.min(90,area.lat+latPad))
-    .gte("lng",Math.max(-180,area.lon-lonPad)).lte("lng",Math.min(180,area.lon+lonPad));
-  }
-  const r=await query.range(from,from+pageSize-1);
-  if(r.error)throw r.error;
-  const batch=r.data||[];
-  rows.push(...batch);
-  if(batch.length<pageSize)break;
- }
- return [...rows.map(toUI),...TEST_ADS].filter(ad=>isInsideConfirmedArea(ad,area));
-}
+async function listings(){if(!db)throw Error("تعذر تحميل اتصال Supabase");const area=getConfirmedSearchArea();let query=db.from("market_listings").select("*").eq("status","active").order("created_at",{ascending:false});if(area){const latPad=area.radiusKm/111.045,cos=Math.max(0.01,Math.cos(area.lat*Math.PI/180)),lonPad=area.radiusKm/(111.045*cos);query=query.gte("lat",Math.max(-90,area.lat-latPad)).lte("lat",Math.min(90,area.lat+latPad)).gte("lng",Math.max(-180,area.lon-lonPad)).lte("lng",Math.min(180,area.lon+lonPad));}const r=await query.limit(1000);if(r.error)throw r.error;return [...(r.data||[]).map(toUI),...TEST_ADS].filter(ad=>isInsideConfirmedArea(ad,area))}
 async function publish(ad){
  if(!db)throw Error("تعذر تحميل اتصال Supabase");
  if(!await requireLogin())throw Error("يجب تسجيل الدخول أولاً قبل نشر أي إعلان")
@@ -110,155 +92,10 @@ async function publish(ad){
  }
  return saved.data.id;
 }
-async function mine(){
- if(!await requireLogin())return;
- const r=await db.from("market_listings").select("*").eq("owner_id",user.id).order("created_at",{ascending:false});
- if(r.error)return error(r.error);
- const el=modal('<h2>إعلاناتي الحقيقية</h2>'+(r.data.length?r.data.map(x=>
-  '<div class="item"><b>'+safe(x.title)+'</b><p>'+safe(x.city)+' — '+safe(x.status)+'</p>'+
-  '<button data-edit="'+safe(x.id)+'">تعديل الإعلان</button>'+
-  '<button data-close="'+safe(x.id)+'">تم البيع / إيقاف الإعلان</button>'+
-  '<button data-delete="'+safe(x.id)+'">حذف الإعلان وصوره</button></div>'
- ).join(""):"<p>لا توجد إعلانات منشورة من حسابك.</p>"));
- el.querySelectorAll("[data-edit]").forEach(b=>b.onclick=()=>editListing(b.dataset.edit));
- el.querySelectorAll("[data-close]").forEach(b=>b.onclick=async()=>{
-  if(!confirm("إيقاف الإعلان؟"))return;
-  const q=await db.from("market_listings").update({status:"closed"}).eq("id",b.dataset.close).eq("owner_id",user.id);
-  if(q.error)return error(q.error);
-  await mine();change();
- });
- el.querySelectorAll("[data-delete]").forEach(b=>b.onclick=()=>deleteListing(b.dataset.delete));
-}
-async function editListing(id){
- const r=await db.from("market_listings").select("*").eq("id",id).eq("owner_id",user.id).single();
- if(r.error)return error(r.error);
- const x=r.data,price=x.price==null?"":String(x.price);
- const el=modal('<h2>تعديل الإعلان</h2><p>يمكنك تعديل بيانات الإعلان. الصور الحالية ستبقى كما هي.</p>'+
-  '<form id="market-edit-listing">'+
-  '<label>عنوان الإعلان</label><input name="title" maxlength="120" required value="'+safe(x.title)+'">'+
-  '<label>الوصف</label><textarea name="description" maxlength="5000" rows="5" required>'+safe(x.description)+'</textarea>'+
-  '<p>الموقع الحالي: <b>'+safe(x.city)+(x.district?' - '+safe(x.district):'')+'</b></p>'+
-  '<label>السعر (اتركه فارغاً إذا كان حسب الاتفاق)</label><input name="price" type="number" min="0" step="any" value="'+safe(price)+'">'+
-  '<label>العملة</label><select name="currency"><option value="SYP" '+(x.currency==="SYP"?"selected":"")+'>ليرة سورية</option><option value="USD" '+(x.currency==="USD"?"selected":"")+'>دولار أمريكي</option></select>'+
-  '<label>رقم التواصل</label><input name="contact_phone" type="tel" value="'+safe(x.contact_phone||"")+'">'+
-  '<button class="primary" type="submit">حفظ التعديلات</button></form>');
- el.querySelector("form").onsubmit=async e=>{
-  e.preventDefault();
-  const btn=e.submitter,form=e.currentTarget,rawPrice=form.elements.price.value.trim();
-  if(rawPrice!==""&&(!Number.isFinite(Number(rawPrice))||Number(rawPrice)<0))return notify("أدخل سعراً صحيحاً أو اترك خانة السعر فارغة.");
-  const updates={
-   title:form.elements.title.value.trim(),
-   description:form.elements.description.value.trim(),
-   price:rawPrice===""?null:Number(rawPrice),
-   currency:form.elements.currency.value,
-   contact_phone:form.elements.contact_phone.value.trim()||null
-  };
-  if(updates.title.length<3||updates.description.length<3)return notify("تحقق من العنوان والوصف.");
-  btn.disabled=true;
-  try{
-   const saved=await db.from("market_listings").update(updates).eq("id",id).eq("owner_id",user.id).select("id").single();
-   if(saved.error)throw saved.error;
-   el.remove();await mine();change();notify("تم حفظ تعديلات الإعلان.");
-  }catch(err){error(err)}finally{btn.disabled=false}
- };
-}
-async function deleteListing(id){
- if(!confirm("سيُحذف الإعلان نهائياً، وستُحذف محادثاته المرتبطة. هل تريد المتابعة؟"))return;
- const deleted=await db.from("market_listings").delete().eq("id",id).eq("owner_id",user.id).select("id").maybeSingle();
- if(deleted.error)return error(deleted.error);
- if(!deleted.data)return notify("لم يتم العثور على الإعلان أو لا تملك صلاحية حذفه.");
- const folder=user.id+"/"+id;
- const listed=await db.storage.from("market-photos").list(folder,{limit:1000});
- let cleanupError=null;
- if(listed.error)cleanupError=listed.error;
- else{
-  const paths=(listed.data||[]).filter(file=>file&&file.id&&file.name).map(file=>folder+"/"+file.name);
-  if(paths.length){
-   const removed=await db.storage.from("market-photos").remove(paths);
-   if(removed.error)cleanupError=removed.error;
-  }
- }
- await mine();change();
- if(cleanupError)notify("حُذف الإعلان ومحادثاته، لكن تعذر حذف بعض الصور من التخزين. "+(cleanupError.message||""));
- else notify("تم حذف الإعلان وصوره المرتبطة.");
-}
-async function contact(ad){
- if(!await requireLogin())return;
- if(!ad.cloud)return notify("هذه ليست قائمة منشورة على الخادم");
- if(ad.ownerId===user.id)return notify("هذا إعلانك");
- let r=await db.from("market_conversations").select("id").eq("listing_id",ad.id).eq("buyer_id",user.id).maybeSingle();
- if(r.error)return error(r.error);
- let id=r.data?.id;
- if(!id){
-  const q=await db.from("market_conversations").insert({listing_id:ad.id,buyer_id:user.id,seller_id:ad.ownerId}).select("id").single();
-  if(q.error){
-   if(q.error.code!=="23505")return error(q.error);
-   const retry=await db.from("market_conversations").select("id").eq("listing_id",ad.id).eq("buyer_id",user.id).maybeSingle();
-   if(retry.error)return error(retry.error);
-   id=retry.data?.id;
-  }else id=q.data.id;
- }
- if(!id)return notify("تعذر فتح المحادثة. حاول مرة أخرى.");
- thread(id);
-}
-async function chats(){
- if(!await requireLogin())return;
- const fetchRows=async()=>db.from("market_conversations").select("id,listing_id,created_at")
-  .or("buyer_id.eq."+user.id+",seller_id.eq."+user.id).order("created_at",{ascending:false});
- const first=await fetchRows();
- if(first.error)return error(first.error);
- const el=modal('<h2>الرسائل الخاصة</h2><div id="market-chat-list"></div>');
- const render=rows=>{
-  if(!el.isConnected)return;
-  const target=el.querySelector("#market-chat-list");
-  target.innerHTML=rows.length?rows.map(x=>
-   '<div class="item"><button data-chat="'+safe(x.id)+'">محادثة حول إعلان — '+safe(new Date(x.created_at).toLocaleDateString("ar"))+'</button></div>'
-  ).join(""):"<p>لا توجد محادثات بعد.</p>";
-  target.querySelectorAll("[data-chat]").forEach(b=>b.onclick=()=>thread(b.dataset.chat));
- };
- render(first.data||[]);
- const refresh=async()=>{
-  const latest=await fetchRows();
-  if(latest.error)return error(latest.error);
-  render(latest.data||[]);
- };
- activeChatChannel=db.channel("market-conversations-"+user.id)
-  .on("postgres_changes",{event:"INSERT",schema:"public",table:"market_conversations",filter:"buyer_id=eq."+user.id},refresh)
-  .on("postgres_changes",{event:"INSERT",schema:"public",table:"market_conversations",filter:"seller_id=eq."+user.id},refresh)
-  .subscribe();
-}
-async function thread(id){
- if(!await requireLogin())return;
- const el=modal('<h2>محادثة خاصة</h2><div id="market-thread">جار التحميل...</div><form id="market-send"><textarea required maxlength="3000" placeholder="اكتب رسالتك"></textarea><button class="primary">إرسال</button></form>');
- async function load(){
-  const r=await db.from("market_messages").select("sender_id,body,created_at")
-   .eq("conversation_id",id).order("created_at",{ascending:true}).limit(500);
-  if(r.error)return error(r.error);
-  if(el.isConnected){
-   const box=el.querySelector("#market-thread");
-   box.innerHTML=(r.data||[]).map(x=>
-    '<div class="item" style="background:'+(x.sender_id===user.id?"#e7f5ea":"#f5f5f5")+'">'+safe(x.body)+
-    '<small style="display:block;color:#777;margin-top:5px">'+safe(new Date(x.created_at).toLocaleString("ar"))+'</small></div>'
-   ).join("")||"<p>ابدأ المحادثة.</p>";
-   box.scrollTop=box.scrollHeight;
-  }
- }
- activeChatChannel=db.channel("market-thread-"+id)
-  .on("postgres_changes",{event:"INSERT",schema:"public",table:"market_messages",filter:"conversation_id=eq."+id},()=>{load()})
-  .subscribe();
- el.querySelector("form").onsubmit=async e=>{
-  e.preventDefault();
-  const form=e.currentTarget,f=form.querySelector("textarea"),btn=e.submitter,body=f.value.trim();
-  if(!body)return;
-  btn.disabled=true;
-  try{
-   const r=await db.from("market_messages").insert({conversation_id:id,sender_id:user.id,body});
-   if(r.error)throw r.error;
-   f.value="";await load();
-  }catch(err){error(err)}finally{btn.disabled=false}
- };
- await load();
-}
+async function mine(){if(!await requireLogin())return;const r=await db.from("market_listings").select("*").eq("owner_id",user.id).order("created_at",{ascending:false});if(r.error)return error(r.error);const el=modal('<h2>إعلاناتي الحقيقية</h2>'+(r.data.length?r.data.map(x=>'<div class="item"><b>'+safe(x.title)+'</b><p>'+safe(x.city)+' — '+safe(x.status)+'</p><button data-close="'+safe(x.id)+'">تم البيع / إيقاف الإعلان</button><button data-delete="'+safe(x.id)+'">حذف الإعلان</button></div>').join(""):"<p>لا توجد إعلانات منشورة من حسابك.</p>"));el.querySelectorAll("[data-close]").forEach(b=>b.onclick=async()=>{if(!confirm("إيقاف الإعلان؟"))return;const q=await db.from("market_listings").update({status:"closed"}).eq("id",b.dataset.close).eq("owner_id",user.id);if(q.error)return error(q.error);await mine();change()});el.querySelectorAll("[data-delete]").forEach(b=>b.onclick=async()=>{if(!confirm("حذف الإعلان نهائياً؟"))return;const q=await db.from("market_listings").delete().eq("id",b.dataset.delete).eq("owner_id",user.id);if(q.error)return error(q.error);await mine();change()})}
+async function contact(ad){if(!await requireLogin())return;if(!ad.cloud)return notify("هذه ليست قائمة منشورة على الخادم");if(ad.ownerId===user.id)return notify("هذا إعلانك");let r=await db.from("market_conversations").select("id").eq("listing_id",ad.id).eq("buyer_id",user.id).maybeSingle();if(r.error)return error(r.error);let id=r.data?.id;if(!id){let q=await db.from("market_conversations").insert({listing_id:ad.id,buyer_id:user.id,seller_id:ad.ownerId}).select("id").single();if(q.error)return error(q.error);id=q.data.id}thread(id)}
+async function chats(){if(!await requireLogin())return;let r=await db.from("market_conversations").select("id,listing_id,created_at").or("buyer_id.eq."+user.id+",seller_id.eq."+user.id).order("created_at",{ascending:false});if(r.error)return error(r.error);const el=modal('<h2>الرسائل الخاصة</h2>'+(r.data.length?r.data.map(x=>'<div class="item"><button data-chat="'+safe(x.id)+'">محادثة حول إعلان — '+safe(new Date(x.created_at).toLocaleDateString("ar"))+'</button></div>').join(""):"<p>لا توجد محادثات بعد.</p>"));el.querySelectorAll("[data-chat]").forEach(b=>b.onclick=()=>thread(b.dataset.chat))}
+async function thread(id){if(!await requireLogin())return;const el=modal('<h2>محادثة خاصة</h2><div id="market-thread">جار التحميل...</div><form id="market-send"><textarea required maxlength="3000" placeholder="اكتب رسالتك"></textarea><button class="primary">إرسال</button></form>');async function load(){let r=await db.from("market_messages").select("sender_id,body,created_at").eq("conversation_id",id).order("created_at",{ascending:true}).limit(200);if(r.error)return error(r.error);if(el.isConnected)el.querySelector("#market-thread").innerHTML=r.data.map(x=>'<div class="item" style="background:'+(x.sender_id===user.id?"#e7f5ea":"#f5f5f5")+'">'+safe(x.body)+'</div>').join("")||"<p>ابدأ المحادثة.</p>"}el.querySelector("form").onsubmit=async e=>{e.preventDefault();let f=e.target.querySelector("textarea"),body=f.value.trim();if(!body)return;let r=await db.from("market_messages").insert({conversation_id:id,sender_id:user.id,body});if(r.error)return error(r.error);f.value="";await load()};await load()}
 if(db){db.auth.getUser().then(r=>{user=r.data.user||null;change()});db.auth.onAuthStateChange((event,session)=>{user=session?.user||null;change();if(event==="PASSWORD_RECOVERY")Promise.resolve().then(passwordRecoveryForm)})}
-window.jandaliCloud={get user(){return user},setOnChange(fn){change=fn},refresh(){change()},listings,publish,account,mine,editListing,contact,chats,error,authModal,requireLogin};
+window.jandaliCloud={get user(){return user},setOnChange(fn){change=fn},refresh(){change()},listings,publish,account,mine,contact,chats,error,authModal,requireLogin};
 })();
