@@ -79,9 +79,11 @@ jobs:
           grep -q '^package com.jandali.arabmarket$' "$MAIN_ACTIVITY" || { echo 'MainActivity package mismatch'; exit 1; }
           cat > "$MAIN_ACTIVITY" <<'KOTLIN'
           package com.jandali.arabmarket
-
+          
           import android.app.Activity
           import android.content.Intent
+          import android.graphics.Bitmap
+          import android.graphics.ImageDecoder
           import android.net.Uri
           import android.os.Build
           import android.provider.MediaStore
@@ -91,13 +93,18 @@ jobs:
           import io.flutter.embedding.engine.FlutterEngine
           import io.flutter.plugin.common.MethodChannel
           import java.io.File
-
+          import java.io.FileOutputStream
+          import java.util.concurrent.Executors
+          import java.util.concurrent.Future
+          import kotlin.math.roundToInt
+          
           class MainActivity : FlutterActivity() {
               private val channelName = "jandali/photo_reader"
               private val requestPhotos = 7412
               private var pendingPhotoResult: MethodChannel.Result? = null
               private var usingDocumentPicker = false
-
+              private val photoIoPool = Executors.newFixedThreadPool(4)
+          
               override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
                   super.configureFlutterEngine(flutterEngine)
                   MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
@@ -108,22 +115,24 @@ jobs:
                           }
                       }
               }
-
+          
               private fun openPhotoPicker(result: MethodChannel.Result) {
                   if (pendingPhotoResult != null) {
                       result.error("PICKER_BUSY", "A photo selection is already in progress", null)
                       return
                   }
-                  val picker = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+          
+                  val photoPicker = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                       Intent(MediaStore.ACTION_PICK_IMAGES).apply {
                           type = "image/*"
                           putExtra(MediaStore.EXTRA_PICK_IMAGES_MAX, 8)
                           addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                       }
                   } else null
-                  val intent = if (picker != null && picker.resolveActivity(packageManager) != null) {
+          
+                  val intent = if (photoPicker != null && photoPicker.resolveActivity(packageManager) != null) {
                       usingDocumentPicker = false
-                      picker
+                      photoPicker
                   } else {
                       usingDocumentPicker = true
                       Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
@@ -134,6 +143,7 @@ jobs:
                           addFlags(Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
                       }
                   }
+          
                   pendingPhotoResult = result
                   try {
                       startActivityForResult(intent, requestPhotos)
@@ -142,10 +152,11 @@ jobs:
                       result.error("PICKER_LAUNCH_FAILED", error.message, null)
                   }
               }
-
+          
               override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
                   super.onActivityResult(requestCode, resultCode, data)
                   if (requestCode != requestPhotos) return
+          
                   val result = pendingPhotoResult
                   pendingPhotoResult = null
                   if (result == null) return
@@ -153,51 +164,161 @@ jobs:
                       result.success(emptyList<String>())
                       return
                   }
+          
                   val selected = mutableListOf<Uri>()
                   data.clipData?.let { clip ->
-                      for (index in 0 until clip.itemCount) clip.getItemAt(index).uri?.let { selected.add(it) }
+                      for (index in 0 until clip.itemCount) {
+                          clip.getItemAt(index).uri?.let { selected.add(it) }
+                      }
                   }
                   data.data?.let { if (!selected.contains(it)) selected.add(it) }
+          
+                  if (selected.isEmpty()) {
+                      result.success(emptyList<String>())
+                      return
+                  }
+          
+                  // Persist document-provider access before background workers start.
+                  if (usingDocumentPicker) {
+                      selected.distinct().take(8).forEach { uri ->
+                          try {
+                              contentResolver.takePersistableUriPermission(
+                                  uri,
+                                  Intent.FLAG_GRANT_READ_URI_PERMISSION
+                              )
+                          } catch (_: SecurityException) {
+                              // Some providers grant temporary read access only.
+                          } catch (_: IllegalArgumentException) {
+                              // Some providers do not support persistable URI grants.
+                          }
+                      }
+                  }
+          
                   Thread {
+                      val tasks: List<Future<String>> = selected.distinct().take(8).map { uri ->
+                          photoIoPool.submit<String> { copyToCache(uri) }
+                      }
                       val copied = mutableListOf<String>()
                       val errors = mutableListOf<String>()
-                      for (uri in selected.distinct().take(8)) {
+                      tasks.forEachIndexed { index, task ->
                           try {
-                              if (usingDocumentPicker) {
-                                  try {
-                                      contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                  } catch (_: SecurityException) {
-                                  } catch (_: IllegalArgumentException) {
-                                  }
-                              }
-                              copied.add(copyToCache(uri))
+                              copied.add(task.get())
                           } catch (error: Exception) {
-                              errors.add(error.message ?: error.javaClass.simpleName)
+                              val reason = error.cause?.message ?: error.message ?: error.javaClass.simpleName
+                              errors.add("الصورة ${index + 1}: $reason")
                           }
                       }
                       runOnUiThread {
-                          if (copied.isNotEmpty()) result.success(copied)
-                          else if (selected.isEmpty()) result.success(emptyList<String>())
-                          else result.error("PHOTO_READ_FAILED", errors.joinToString("; "), null)
+                          when {
+                              copied.isNotEmpty() -> result.success(copied)
+                              errors.isNotEmpty() -> result.error("PHOTO_READ_FAILED", errors.joinToString(" | "), null)
+                              else -> result.success(emptyList<String>())
+                          }
                       }
                   }.start()
               }
-
+          
               private fun copyToCache(uri: Uri): String {
                   val resolver = applicationContext.contentResolver
-                  val name = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
-                      if (cursor.moveToFirst()) cursor.getString(cursor.getColumnIndexOrThrow(OpenableColumns.DISPLAY_NAME)) else null
+                  val displayName = resolver.query(
+                      uri,
+                      arrayOf(OpenableColumns.DISPLAY_NAME),
+                      null,
+                      null,
+                      null
+                  )?.use { cursor ->
+                      if (cursor.moveToFirst()) {
+                          cursor.getString(cursor.getColumnIndexOrThrow(OpenableColumns.DISPLAY_NAME))
+                      } else null
                   }
-                  val mime = resolver.getType(uri)
-                  val ext = name?.substringAfterLast('.', "")?.takeIf { it.matches(Regex("[A-Za-z0-9]{1,8}")) }
-                      ?: MimeTypeMap.getSingleton().getExtensionFromMimeType(mime) ?: "jpg"
+          
+                  val mime = resolver.getType(uri)?.lowercase()
+                  val originalExtension = displayName
+                      ?.substringAfterLast('.', "")
+                      ?.lowercase()
+                      ?.takeIf { it.matches(Regex("[a-z0-9]{1,8}")) }
+                  val heic = isHeicImage(uri, mime, originalExtension)
+                  val extension = if (heic) "jpg" else {
+                      originalExtension
+                          ?: MimeTypeMap.getSingleton().getExtensionFromMimeType(mime)
+                          ?: "jpg"
+                  }
+          
                   val dir = File(cacheDir, "jandali_market_uploads")
-                  if (!dir.exists() && !dir.mkdirs()) throw IllegalStateException("Cannot create image cache directory")
-                  val target = File(dir, "market_" + System.currentTimeMillis() + "_" + System.nanoTime() + "." + ext)
-                  val input = resolver.openInputStream(uri) ?: throw IllegalStateException("Android did not provide an image stream")
-                  input.use { source -> target.outputStream().use { output -> source.copyTo(output) } }
-                  if (!target.exists() || target.length() == 0L) { target.delete(); throw IllegalStateException("Selected image is empty") }
-                  return Uri.fromFile(target).toString()
+                  if (!dir.exists() && !dir.mkdirs()) {
+                      throw IllegalStateException("تعذر إنشاء مجلد الصور المؤقت")
+                  }
+                  val target = File.createTempFile("market_", ".$extension", dir)
+          
+                  try {
+                      if (heic) {
+                          if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
+                              throw IllegalStateException("تحويل HEIC يحتاج Android 9 أو أحدث")
+                          }
+                          val bitmap = ImageDecoder.decodeBitmap(
+                              ImageDecoder.createSource(resolver, uri)
+                          ) { decoder, info, _ ->
+                              decoder.setAllocator(ImageDecoder.ALLOCATOR_SOFTWARE)
+                              val scale = minOf(
+                                  1.0,
+                                  1200.0 / maxOf(info.size.width, info.size.height)
+                              )
+                              val width = maxOf(1, (info.size.width * scale).roundToInt())
+                              val height = maxOf(1, (info.size.height * scale).roundToInt())
+                              decoder.setTargetSize(width, height)
+                          }
+                          try {
+                              FileOutputStream(target).use { output ->
+                                  if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 82, output)) {
+                                      throw IllegalStateException("تعذر تحويل صورة HEIC إلى JPEG")
+                                  }
+                              }
+                          } finally {
+                              bitmap.recycle()
+                          }
+                      } else {
+                          val input = resolver.openInputStream(uri)
+                              ?: throw IllegalStateException("لم يمنح معرض الصور إذن قراءة الملف")
+                          input.use { source ->
+                              target.outputStream().buffered().use { output ->
+                                  source.copyTo(output, 64 * 1024)
+                              }
+                          }
+                      }
+          
+                      if (!target.exists() || target.length() == 0L) {
+                          throw IllegalStateException("ملف الصورة فارغ بعد القراءة")
+                      }
+                      return Uri.fromFile(target).toString()
+                  } catch (error: Exception) {
+                      target.delete()
+                      throw error
+                  }
+              }
+          
+              private fun isHeicImage(uri: Uri, mime: String?, extension: String?): Boolean {
+                  if (mime == "image/heic" || mime == "image/heif" ||
+                      extension == "heic" || extension == "heif") {
+                      return true
+                  }
+          
+                  // Some gallery providers omit the MIME type and filename extension.
+                  return try {
+                      val input = contentResolver.openInputStream(uri) ?: return false
+                      input.use { stream ->
+                          val header = ByteArray(32)
+                          val count = stream.read(header)
+                          if (count < 12) return@use false
+                          val signature = String(header, 0, count, Charsets.ISO_8859_1).lowercase()
+                          signature.substring(4, 8) == "ftyp" &&
+                              (signature.contains("heic") || signature.contains("heif") ||
+                               signature.contains("heix") || signature.contains("hevc") ||
+                               signature.contains("hevx") || signature.contains("mif1") ||
+                               signature.contains("msf1"))
+                      }
+                  } catch (_: Exception) {
+                      false
+                  }
               }
           }
           KOTLIN
