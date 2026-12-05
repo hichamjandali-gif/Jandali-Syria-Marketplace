@@ -13,7 +13,7 @@ const error=e=>{
  const details=e?.details||e?.hint||"";
  notify("⚠️ "+message+(code?"\nرمز الخطأ: "+code:"")+(status?"\nHTTP: "+status:"")+(details?"\nتفاصيل: "+details:""));
 };
-function modal(html){if(activeChatChannel&&db){db.removeChannel(activeChatChannel).catch(()=>{});activeChatChannel=null;}document.getElementById("market-modal")?.remove();const el=document.createElement("div");el.id="market-modal";el.setAttribute("dir","rtl");el.innerHTML='<div class="market-panel"><button class="market-close" type="button" aria-label="إغلاق">✕</button><div id="market-notice" role="status" style="display:none"></div>'+html+'</div>';document.body.appendChild(el);el.querySelector(".market-close").onclick=()=>el.remove();el.onclick=e=>{if(e.target===el)el.remove()};panel=el;return el}
+function modal(html){if(activeChatChannel&&db){db.removeChannel(activeChatChannel).catch(()=>{});activeChatChannel=null;}document.getElementById("market-modal")?.remove();const el=document.createElement("div");el.id="market-modal";el.setAttribute("dir","rtl");el.innerHTML='<div class="market-panel"><button class="market-close" type="button" aria-label="إغلاق">✕</button><div id="market-notice" role="status" style="display:none"></div>'+html+'</div>';document.body.appendChild(el);const close=()=>{if(activeChatChannel&&db){db.removeChannel(activeChatChannel).catch(()=>{});activeChatChannel=null;}el.remove()};el.querySelector(".market-close").onclick=close;el.onclick=e=>{if(e.target===el)close()};panel=el;return el}
 const styles=document.createElement("style");styles.textContent='#market-modal{position:fixed;inset:0;z-index:99999;background:#0009;display:flex;align-items:center;justify-content:center;padding:12px;box-sizing:border-box;font-family:system-ui,Tahoma}#market-modal .market-panel{background:#fff;color:#222;border-radius:22px;width:min(100%,520px);max-height:90vh;overflow:auto;padding:20px;box-sizing:border-box;box-shadow:0 12px 40px #0004}#market-modal h2{font-weight:900;font-size:21px;margin:10px 0}#market-modal input,#market-modal textarea{display:block;width:100%;box-sizing:border-box;border:1px solid #bbb;border-radius:12px;padding:12px;margin:8px 0;font-size:16px}#market-modal .market-password-wrap{position:relative;width:100%}#market-modal .market-password-wrap input{padding-left:52px}#market-modal .market-password-wrap .market-password-toggle{position:absolute;left:8px;top:50%;transform:translateY(-50%);margin:0;padding:5px 8px;border:0;background:transparent;color:#333;font-size:19px;line-height:1;cursor:pointer}#market-modal .market-forgot-link{display:block;width:fit-content;margin:5px 0 12px auto;padding:2px 0;border:0;background:transparent;color:#1769aa;text-decoration:underline;font-size:15px;font-weight:700;cursor:pointer}#market-modal button{border:1px solid #ddd;border-radius:12px;padding:10px 14px;margin:4px;background:#f5f5f5;color:#222}#market-modal button.primary{background:#42a750;color:white;border:0}#market-modal .market-close{float:left}#market-notice{padding:10px;background:#fff4d4;border-radius:9px;white-space:pre-wrap}#market-modal .item{padding:12px;border:1px solid #ddd;border-radius:12px;margin:10px 0}#market-modal img{width:90px;height:80px;object-fit:cover;border-radius:9px}';document.head.appendChild(styles);
 async function requireLogin(){if(user)return true;if(!db){modal('<h2>تعذر الاتصال بخدمة الحساب</h2><p>لم يتم تحميل خدمة تسجيل الدخول. تحقق من اتصال الإنترنت ثم أعد فتح التطبيق.</p>');return false}try{const result=await db.auth.getSession();if(!result.error&&result.data?.session?.user){user=result.data.session.user;return true}}catch(_){}authModal();return false}
 function passwordRecoveryRequestModal(prefillEmail=""){const el=modal('<h2>استعادة كلمة المرور</h2><p>اكتب إيميلك لنرسل إليك رابط إعادة تعيين كلمة المرور.</p><form id="market-recovery-request"><input name="email" type="email" autocomplete="email" placeholder="اكتب إيميلك" required><button class="primary" type="submit">أرسل رابط إعادة تعيين</button></form>');const input=el.querySelector('input[name="email"]');input.value=prefillEmail;el.querySelector("form").onsubmit=async e=>{e.preventDefault();const btn=e.submitter,email=input.value.trim();if(!email)return;btn.disabled=true;try{const redirectTo=window.location.origin+window.location.pathname;const r=await db.auth.resetPasswordForEmail(email,{redirectTo});if(r.error)throw r.error;notify("تم إرسال طلب إعادة التعيين إلى Supabase. افحص بريدك الوارد ومجلد الرسائل غير المرغوبة.");}catch(err){error(err)}finally{btn.disabled=false}}}
@@ -137,8 +137,7 @@ async function editListing(id){
   '<form id="market-edit-listing">'+
   '<label>عنوان الإعلان</label><input name="title" maxlength="120" required value="'+safe(x.title)+'">'+
   '<label>الوصف</label><textarea name="description" maxlength="5000" rows="5" required>'+safe(x.description)+'</textarea>'+
-  '<label>المدينة</label><input name="city" maxlength="100" required value="'+safe(x.city)+'">'+
-  '<label>الحي / المنطقة</label><input name="district" maxlength="100" value="'+safe(x.district||"")+'">'+
+  '<p>الموقع الحالي: <b>'+safe(x.city)+(x.district?' - '+safe(x.district):'')+'</b></p>'+
   '<label>السعر (اتركه فارغاً إذا كان حسب الاتفاق)</label><input name="price" type="number" min="0" step="any" value="'+safe(price)+'">'+
   '<label>العملة</label><select name="currency"><option value="SYP" '+(x.currency==="SYP"?"selected":"")+'>ليرة سورية</option><option value="USD" '+(x.currency==="USD"?"selected":"")+'>دولار أمريكي</option></select>'+
   '<label>رقم التواصل</label><input name="contact_phone" type="tel" value="'+safe(x.contact_phone||"")+'">'+
@@ -150,13 +149,11 @@ async function editListing(id){
   const updates={
    title:form.elements.title.value.trim(),
    description:form.elements.description.value.trim(),
-   city:form.elements.city.value.trim(),
-   district:form.elements.district.value.trim()||null,
    price:rawPrice===""?null:Number(rawPrice),
    currency:form.elements.currency.value,
    contact_phone:form.elements.contact_phone.value.trim()||null
   };
-  if(updates.title.length<3||updates.description.length<3||updates.city.length<2)return notify("تحقق من العنوان والوصف والمدينة.");
+  if(updates.title.length<3||updates.description.length<3)return notify("تحقق من العنوان والوصف.");
   btn.disabled=true;
   try{
    const saved=await db.from("market_listings").update(updates).eq("id",id).eq("owner_id",user.id).select("id").single();
