@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'package:webview_flutter_android/webview_flutter_android.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import 'local_leaflet_assets.dart';
 
@@ -58,12 +59,35 @@ class _MarketWebViewPageState extends State<MarketWebViewPage> {
       await controller.setBackgroundColor(Colors.white);
       await controller.setNavigationDelegate(
         NavigationDelegate(
-          onNavigationRequest: (request) {
+          onNavigationRequest: (request) async {
             final uri = Uri.tryParse(request.url);
-            if (uri != null && uri.scheme.toLowerCase() == 'https') {
+            if (uri == null) return NavigationDecision.prevent;
+
+            final scheme = uri.scheme.toLowerCase();
+            final host = uri.host.toLowerCase();
+            final isWhatsAppLink =
+                scheme == 'whatsapp' ||
+                ((scheme == 'https' || scheme == 'http') &&
+                    (host == 'wa.me' || host == 'www.wa.me'));
+            final isPhoneLink = scheme == 'tel';
+
+            if (isWhatsAppLink || isPhoneLink) {
+              try {
+                await launchUrl(
+                  uri,
+                  mode: LaunchMode.externalApplication,
+                );
+              } catch (_) {
+                // Keep the marketplace open if the target app is unavailable.
+              }
+              return NavigationDecision.prevent;
+            }
+
+            if (scheme == 'https') {
               return NavigationDecision.navigate;
             }
-            // Ignore geo:, intent:, chrome:, tel:, file: and all non-HTTPS URLs.
+            // Keep geo:, intent:, chrome:, file: and other non-HTTPS URLs
+            // outside the WebView unless explicitly handled above.
             return NavigationDecision.prevent;
           },
           onProgress: (progress) {
