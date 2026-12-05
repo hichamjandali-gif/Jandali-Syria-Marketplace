@@ -1,6 +1,13 @@
 name: Build Arab Market HTML wrapper signed APK or AAB
 
 on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'index.html'
+      - 'cloud-bridge.js'
+      - 'map.html'
   workflow_dispatch:
     inputs:
       format:
@@ -440,7 +447,8 @@ jobs:
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          if [ "${{ inputs.format }}" = "aab" ]; then
+          BUILD_FORMAT="${{ inputs.format || 'apk' }}"
+          if [ "$BUILD_FORMAT" = "aab" ]; then
             flutter build appbundle --release \
               --build-name=1.0.0 \
               --build-number=${{ github.run_number }}
@@ -455,7 +463,7 @@ jobs:
       - name: Upload signed build as test artifact only (no Release)
         uses: actions/upload-artifact@v4
         with:
-          name: arab-market-${{ inputs.format }}-test
-          path: arab-market.${{ inputs.format }}
+          name: arab-market-${{ inputs.format || 'apk' }}-test
+          path: arab-market.${{ inputs.format || 'apk' }}
           if-no-files-found: error
           retention-days: 14
