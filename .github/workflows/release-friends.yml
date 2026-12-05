@@ -1,6 +1,13 @@
 name: Build Arab Market HTML wrapper signed APK or AAB
 
 on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'index.html'
+      - 'cloud-bridge.js'
+      - 'map.html'
   workflow_dispatch:
     inputs:
       format:
