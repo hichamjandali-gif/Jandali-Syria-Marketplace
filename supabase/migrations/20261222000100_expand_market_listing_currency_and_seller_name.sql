@@ -12,7 +12,7 @@ alter table public.market_listings
   check (currency = any (array[
     'SYP','USD','EUR','JOD','SAR','AED','KWD','IQD','EGP',
     'QAR','BHD','OMR','MAD','DZD','TND','LYD','SDG','LBP','YER'
-  ]::text[]);
+  ]::text[]));
 
 alter table public.market_listings
   add constraint market_listings_seller_name_check
